@@ -101,7 +101,12 @@ grill's edits (the ADRs and their rows in the table, a superseded ADR's status, 
 glossary, the rule lines in the README and `CLAUDE.md`) are
 saved as one patch: `git add -N` the new files, then
 `git diff -- docs/ GLOSSARY.md README.md CLAUDE.md > <folder>/grill-<topic>.patch`, where
-the folder is `/mnt/project-files/tickets/` when it exists, otherwise `.claude/tickets/`.
+the folder is `/mnt/project-files/tickets/` when it exists, otherwise `.claude/tickets/`
+(`mkdir -p` it first). So that the patch holds only the grill's edits, those paths have no
+uncommitted change before the first ADR is written (`git status --porcelain -- docs/
+GLOSSARY.md README.md CLAUDE.md` is empty); if they have one, ask Nikita to commit it or
+set it aside first. An ADR the grill writes in the monolith or Meet is saved the same way
+from that repository, as `grill-<topic>-<repository>.patch` in the same folder.
 
 ## 4. Hand over
 

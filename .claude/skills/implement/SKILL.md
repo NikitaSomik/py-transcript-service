@@ -14,7 +14,7 @@ checks, tests first. Nikita is asked at the plan and at the report.
 
 ## 1. Understand
 
-- First bring the tickets' folder up to date: a ticket whose `pr:` is on `origin/main`
+- First `git fetch origin main`, then bring the tickets' folder up to date: a ticket whose `pr:` is on `origin/main`
   (`git log origin/main -E --grep "\(#N\)|Merge pull request #N "`, for a squash or a
   merge commit) turns `done`, and a spec (`kind: spec`) whose tickets are all `done` turns
   `done` too. Tickets of this service say `Repository: py-transcript-service`; the others
