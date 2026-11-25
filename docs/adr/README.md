@@ -33,4 +33,4 @@ Statuses:
 
 | # | Decision | Status | Date |
 |---|---|---|---|
-| [0001](0001-the-code-is-checked-by-ruff-mypy-and-an-architecture-test-through-uv.md) | The code is checked by ruff, `mypy --strict` and an architecture test, through uv, on the host and in CI alike | proposed | |
+| [0001](0001-the-code-is-checked-by-ruff-mypy-and-an-architecture-test-through-uv.md) | The code is checked by ruff, `mypy --strict` and an architecture test, through uv, on the host and in CI alike | accepted | |
