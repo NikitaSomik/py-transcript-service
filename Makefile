@@ -23,7 +23,8 @@ typecheck:      ## Run mypy --strict
 
 audit:          ## Check the locked dependencies for known vulnerabilities
 	uv export --locked --format requirements-txt --no-emit-project --output-file .audit-requirements.txt
-	uv run --locked pip-audit --strict --disable-pip --require-hashes -r .audit-requirements.txt; status=$$?; rm -f .audit-requirements.txt; exit $$status
+	uv run --locked pip-audit --strict --disable-pip --require-hashes -r .audit-requirements.txt || { rm -f .audit-requirements.txt; exit 1; }
+	rm -f .audit-requirements.txt
 
 test:           ## Run the tests
 	uv run --locked pytest
