@@ -125,8 +125,9 @@ editing and follow the `dead-end` skill.
 
 In `.claude/settings.json`:
 
-- Deny rules keep the check configs and `tests/test_architecture.py`, CI, the Makefile and `bin/verify-fast` unedited, and
-  refuse commands that throw away work or data, such as `docker compose down -v`.
+- Deny rules keep the check configs, `tests/test_architecture.py`, CI, the Makefile and
+  `bin/verify-fast` unedited, and refuse commands that throw away work or data, such as
+  `docker compose down -v`.
   `git push`, opening a pull request, `uv add`, `uv remove` and `uv lock --upgrade` ask
   first.
 - After each edit a hook runs `ruff format` and sorts the imports of the Python code.
