@@ -18,6 +18,11 @@ Before the first question, read `docs/adr/README.md`, the ADRs the topic touches
 in the monolith (`symfony-todo-app`) and Meet (`go-meet-service`), the README's rules and
 the code of the packages involved.
 
+The patch of section 3 must hold only the grill's edits, so the paths it covers start
+clean: `git status --porcelain -- docs/ GLOSSARY.md README.md CLAUDE.md` is empty before
+the grill's first edit, a glossary term during the interview included. If it is not, ask
+Nikita to commit those changes or set them aside before the first question.
+
 Facts come from the code and the docs, never from Nikita: what Transcript owns and what
 the monolith and Meet do, how the neighbouring feature does it, what the tables hold, what
 the model, its library or the standard library do. A fact about a model (its accuracy,
@@ -102,10 +107,7 @@ glossary, the rule lines in the README and `CLAUDE.md`) are
 saved as one patch: `git add -N` the new files, then
 `git diff -- docs/ GLOSSARY.md README.md CLAUDE.md > <folder>/grill-<topic>.patch`, where
 the folder is `/mnt/project-files/tickets/` when it exists, otherwise `.claude/tickets/`
-(`mkdir -p` it first). So that the patch holds only the grill's edits, those paths have no
-uncommitted change before the first ADR is written (`git status --porcelain -- docs/
-GLOSSARY.md README.md CLAUDE.md` is empty); if they have one, ask Nikita to commit it or
-set it aside first. An ADR the grill writes in the monolith or Meet is saved the same way
+(`mkdir -p` it first). An ADR the grill writes in the monolith or Meet is saved the same way
 from that repository, as `grill-<topic>-<repository>.patch` in the same folder.
 
 ## 4. Hand over
