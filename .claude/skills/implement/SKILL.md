@@ -15,8 +15,8 @@ checks, tests first. Nikita is asked at the plan and at the report.
 ## 1. Understand
 
 - First `git fetch origin main`, then bring the tickets' folder up to date: a ticket whose
-  `pr:` is the subject of a squash or a merge commit on `origin/main`, not a mention in a
-  body, turns `done`:
+  `pr:` is merged turns `done`. Merged means its number is in the subject of a squash or a
+  merge commit on `origin/main`, not only mentioned in a body:
   `git log origin/main --format=%s | grep -E "\(#N\)$|^Merge pull request #N "`.
   A spec (`kind: spec`) whose tickets are all `done` turns `done` too. Tickets of this
   service say `Repository: py-transcript-service`; the others belong to the monolith or
