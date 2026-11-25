@@ -5,6 +5,7 @@ __pycache__/
 /.ruff_cache/
 /.pytest_cache/
 /.coverage
+/.audit-requirements.txt
 /dist/
 /.env.local
 /.claude/plans/

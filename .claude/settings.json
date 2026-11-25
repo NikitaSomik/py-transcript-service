@@ -9,6 +9,7 @@
       "Bash(make lint)",
       "Bash(make typecheck)",
       "Bash(make test)",
+      "Bash(make audit)",
       "Bash(bin/verify-fast)",
       "Bash(uv sync:*)",
       "Bash(uv run pytest:*)",
@@ -55,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && git ls-files --cached --others --exclude-standard -z -- '*.py' | xargs -0 -r sh -c 'uv run --frozen ruff check --select I --fix --quiet \"$@\"; uv run --frozen ruff format --quiet \"$@\"' _ || true",
+            "command": "f=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"tool_input\", {}).get(\"file_path\", \"\"))'); case \"$f\" in *.py) cd \"$CLAUDE_PROJECT_DIR\" && uv run --frozen ruff check --select I --fix --quiet \"$f\"; uv run --frozen ruff format --quiet \"$f\" ;; esac; true",
             "timeout": 60
           }
         ]
@@ -66,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] || \"$CLAUDE_PROJECT_DIR\"/bin/verify-fast >&2 || exit 2",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/bin/verify-fast >&2 || exit 2",
             "timeout": 600
           }
         ]

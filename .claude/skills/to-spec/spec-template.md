@@ -20,19 +20,19 @@ reason in a line.
 ## The flow
 
 The path through the services, in the order it runs: the request, the token, the question
-to the monolith or Meet, the message, the job, the model, the transaction, the retries.
+to the monolith, the stored audio, the job, the model, the transaction, the retries.
 
 ## Behaviour
 
 The cases across the flow, each with its answer: the main path and the refused ones (no or a
-bad token `401`, someone outside the workspace `404`, a member without the permission `403`,
-an empty or invalid parameter `422`, a conflict with the resource's state `409`, the
-monolith not answering `503`, two requests at once, a message twice, late or out of order,
-the worker killed in the middle of a job).
+bad token `401`, someone else's resource `404`, a member without the permission `403`, an
+empty or invalid parameter `422`, a conflict with the resource's state `409`, the monolith
+not answering `503`, two requests at once, a message twice, late or out of order, the worker
+killed in the middle of a job, an input the model cannot read).
 
 ## Seams
 
-Where each case is tested, as agreed with Nikita: each seam with what it catches and misses,
+Where each case is tested, approved with the spec: each seam with what it catches and misses,
 and the neighbouring tests it follows.
 
 ## Rollout

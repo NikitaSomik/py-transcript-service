@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
+SHELL := bash
+.SHELLFLAGS := -eu -o pipefail -c
 .PHONY: help sync fmt check-fmt lint typecheck audit test verify-fast verify
-
-PIP_AUDIT := uvx --from pip-audit==2.10.1 pip-audit
 
 ## —— Setup ———————————————————————————————————————
 sync:           ## Install the locked dependencies into .venv
@@ -22,7 +22,8 @@ typecheck:      ## Run mypy --strict
 	uv run --locked mypy
 
 audit:          ## Check the locked dependencies for known vulnerabilities
-	uv export --locked --format requirements-txt --no-emit-project --no-hashes | $(PIP_AUDIT) --strict -r /dev/stdin
+	uv export --locked --format requirements-txt --no-emit-project --output-file .audit-requirements.txt
+	uv run --locked pip-audit --strict --disable-pip --require-hashes -r .audit-requirements.txt; status=$$?; rm -f .audit-requirements.txt; exit $$status
 
 test:           ## Run the tests
 	uv run --locked pytest

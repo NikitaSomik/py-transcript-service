@@ -15,24 +15,27 @@ checks, tests first. Nikita is asked at the plan and at the report.
 ## 1. Understand
 
 - First bring the tickets' folder up to date: a ticket whose `pr:` is on `origin/main`
-  (`git log origin/main --grep "(#N)"`) turns `done`, and a spec (`kind: spec`) whose
-  tickets are all `done` turns `done` too. Tickets of this service say
-  `Repository: py-transcript-service`; the others belong to the monolith or Meet.
+  (`git log origin/main -E --grep "\(#N\)|Merge pull request #N "`, for a squash or a
+  merge commit) turns `done`, and a spec (`kind: spec`) whose tickets are all `done` turns
+  `done` too. Tickets of this service say `Repository: py-transcript-service`; the others
+  belong to the monolith or Meet.
 - Read what the change rests on: the ticket and its spec, the ADRs here and the monolith's
   or Meet's ones it names, the discussion.
-- A ticket is the approved plan. Take it only while it says `status: open` (never `draft`,
-  `waiting` or a spec) and every ticket in its `blocked-by` is `done`: set
-  `status: in-progress` first and read the file again, so that no other session takes it.
+- A ticket is the approved plan. Take it only while it says `status: open` (never `waiting`
+  or a spec) and every ticket in its `blocked-by` is `done`: set `status: in-progress`
+  first and read the file again, so that no other session takes it.
   A ticket `in-progress` is taken only when its `branch:` is the branch being continued.
 - A ticket that needs a second pull request, a change in the monolith or Meet, or a
-  contract it does not name is not taken: propose the split, which `/to-tickets` cuts from
-  the ticket.
+  contract it does not name is not taken:
+  ask whether to split it, so that "yes" runs `to-tickets` with the ticket.
 - Continuing a branch: its plan in `.claude/plans/`, its pull request with the review
   comments and CI, and `git log origin/main..`. Merge a fresh `origin/main` into it; a
   pushed branch is never rebased. The plan then covers only what is left.
-- Read the ADRs of the rules it touches, and a neighbouring handler or adapter that works
-  the same way. Where the change talks to the monolith or Meet, read their side of the
-  contract (the controller, the handler, the event and its test) in their repository.
+- Read the ADRs of the rules it touches, and a neighbouring feature that works the same
+  way. Where the change talks to the monolith or Meet, read their side of the contract (the
+  controller, the handler, the event and its test) in their repository. For a sweep across
+  the repositories, a subagent may explore the code and report the files and flows that
+  matter; read those files yourself before going on.
 - Say in a few lines what you understood the change to be.
 
 ## 2. Plan (wait)
@@ -48,52 +51,55 @@ message, in this order:
   it costs and what it makes harder later, one recommended. A choice that is a rule worth
   keeping becomes an ADR in this change.
 - The plan, built on the suggested answers and the recommended approach:
-  - **Cases**, each with its answer: the main path, and those that break such code:
-    someone outside the workspace (`404`), a member without the permission (`403`), an
-    empty or invalid parameter (`422`), a conflict with the resource's state (`409`), no or
-    a bad token (`401`), the monolith not answering (`503`), a message twice, two requests
-    at once, the worker killed in the middle of a job, an input the model cannot read.
+  - **Cases**, each with its answer: the main path, and those that break such code: someone
+    outside the workspace (`404`), a member without the permission (`403`), an empty or
+    invalid parameter (`422`), a conflict with the resource's state (`409`), no or a bad
+    token (`401`), the monolith not answering (`503`), a message twice, two requests at
+    once, the worker killed in the middle of a job, an input the model cannot read.
   - **Seams**: where each case is tested.
   - **Files by package**, and any port, migration or index.
-  - **Docs**: ADR, the README rule line, the glossary.
+  - **Docs**: ADR, the README rule line, the glossary, `docs/openapi.json` once there is an
+    API.
   - **Not in this change.**
 
 Wait. "Ok" accepts the suggested answers and the recommended approach; Nikita's corrections
 change the plan, which is shown again only if they change its cases. The approved plan is
 the scope: a file outside it needs a reason in the report, a new dependency or a change to
-the contract with the monolith or Meet needs asking first, and a change of behaviour beyond the
-plan goes back to Nikita.
+the contract with the monolith or Meet needs asking first, and a change of behaviour beyond
+the plan goes back to Nikita.
 
 ## 3. Tests first
 
 - A branch from a fresh `origin/main`, named as `CLAUDE.md` says, unless continuing one.
+  When the ticket carries a grill's patch: if the working tree already holds its edits,
+  keep them; otherwise `git apply --3way --index` it. A new ADR whose number `main` has
+  taken meanwhile is renumbered, with its links. The patch's files are committed with the
+  ticket: they are not Nikita's local notes.
 - The approved plan saved to `.claude/plans/<branch>.md`, which git ignores, so that a new
   session continues from it and the branch, without this one's history. For a ticket the
   file holds only the ticket's path, and the ticket gets `branch:`: a correction goes into
   the ticket, the one copy.
 - The scope holds in this phase and the next: when a ticket turns out to need a second pull
-  request or a contract it does not name, stop, propose the split for `/to-tickets`, and go
-  back to Nikita instead of widening it.
+  request or a contract it does not name, stop and ask whether to split it, so that "yes"
+  runs `to-tickets` with the ticket, instead of widening it.
 - For every case in the plan, a test first, at its seam, shaped like the neighbouring tests:
   an endpoint or a message through the real entrypoint, with the database real, the
   monolith and Meet fake HTTP servers and the model a fake behind its port; a domain rule
-  as a unit test. The
-  expected value comes from the ticket or the approved plan, the ADR or the provider's
-  documentation, never from running the code under test. Run them
+  as a unit test. The expected value comes from the ticket or the approved plan, the ADR or
+  the provider's documentation, never from running the code under test. Run them
   (`uv run pytest <file>::<name>`) and show the output: each fails for the right reason,
   not on an `ImportError` or a `NameError`. A test that cannot import yet fails for no
   reason: give the code its types and functions that raise `NotImplementedError` first,
-  then watch the assertion fail.
-  No code for a case before its test fails.
-- A migration, the wiring of an entrypoint, a rename, a refactor under existing tests and docs
-  need no new test first; `make verify` covers them.
+  then watch the assertion fail. No code for a case before its test fails.
+- A migration, the wiring of an entrypoint, a rename, a refactor under existing tests and docs need no
+  new test first; `make verify` covers them.
 
 ## 4. Code
 
-- The smallest change that makes the tests pass, in the shape of the neighbouring code:
+- The smallest change that makes the tests pass, in the shape of the neighbouring feature:
   the entrypoint parses the input into a typed object, calls the use case and maps its
   exception; the rule lives in `transcript.domain`, the I/O in an adapter behind a port
-  (a `Protocol`) that the domain declares.
+  (a `Protocol`) that the domain declares; a use case owns its one transaction.
 - The rules in `CLAUDE.md` hold. A failing check is fixed in the code, never loosened.
 - `make verify-fast` as you go. A dead end, as `CLAUDE.md` defines it, goes to the
   `dead-end` skill.
@@ -101,15 +107,18 @@ plan goes back to Nikita.
 ## 5. Finish
 
 - `make verify` green.
-- The docs from the plan: ADR, README, glossary. The ADR this change implements turns
-  `accepted`, in the record and in the table, with the last ticket that implements it, as
-  the tickets' Docs say; a fact of an older ADR that this change makes untrue gets a dated
-  note there. `Date` and `Implemented in` are filled once the pull request has its number.
+- The docs from the plan: ADR, README, the glossary, `docs/openapi.json` once there is an
+  API.
+  The ADR this change implements turns `accepted`, in the record and in the table, with the
+  last ticket that implements it, as the tickets' Docs say; a fact of an older ADR that this
+  change makes untrue gets a dated note there. `Implemented in` is filled once the pull
+  request has its number, and `Date` once it reaches `main`, from git history.
 - Commit the work locally, not pushed: `security-review` reads the commits against
   `origin/HEAD`, which a fresh clone may lack (`git remote set-head origin main`).
 - Run the `project-review` skill, which reads the plan of the branch, and the
   `security-review` skill. Fix what they must; answer each "should fix" with a fix or a
-  reason; bring their questions to Nikita.
+  reason; bring their questions to Nikita. After a fix, `make verify` runs again and the
+  fix is committed before the report.
 
 ## 6. Report (wait)
 
@@ -124,6 +133,6 @@ The report, which becomes the pull request description:
   of its own, written as `to-tickets` writes one, with `status: waiting` and its `signal:`,
   and the report names it.
 
-Push and open the pull request when Nikita says so (`CLAUDE.md`), described with
-the `pr` skill. A red check on it is fixed on the branch. The ticket gets `pr:` when the pull
-request opens; phase 1 of a later session marks it `done` once it is merged.
+End by asking whether to push and open the pull request, so that "yes" is Nikita's word
+(`CLAUDE.md`); it is described with the `pr` skill. A red check on it is fixed on the
+branch. The ticket gets `pr:` when the pull request opens; phase 1 of a later session marks it `done` once it is merged.

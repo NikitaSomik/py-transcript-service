@@ -33,7 +33,8 @@ look for what it cannot.
 
 ## Against the plan
 
-When the arguments carry a plan, check the change against it before the rules:
+When there is a plan, from the arguments or saved for the branch, check the change against
+it before the rules:
 
 - Every case in the plan has its behaviour in the code and a test that would fail without
   it: the main path, `401`, `403`, `404`, `409`, `422`, `503`, a message twice, the race,
@@ -44,7 +45,7 @@ When the arguments carry a plan, check the change against it before the rules:
   not name is a finding, unless the report gives its reason.
 - What the plan put under "not in this change" is not in it.
 
-Without a plan, say so in the report and review against the rules only.
+When neither exists, say so in the report and review against the rules only.
 
 ## Against the rules
 

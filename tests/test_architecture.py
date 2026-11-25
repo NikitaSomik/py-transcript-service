@@ -9,15 +9,30 @@ DOMAIN = Path(__file__).parent.parent / "src" / "transcript" / "domain"
 IO_MODULES_OF_THE_STANDARD_LIBRARY = frozenset(
     {
         "asyncio",
+        "fileinput",
+        "ftplib",
+        "glob",
         "http",
+        "imaplib",
         "io",
+        "mmap",
+        "multiprocessing",
         "os",
+        "pathlib",
+        "poplib",
+        "select",
+        "selectors",
         "shutil",
+        "smtplib",
         "socket",
+        "socketserver",
         "sqlite3",
+        "ssl",
         "subprocess",
         "tempfile",
         "urllib",
+        "wsgiref",
+        "xmlrpc",
     }
 )
 
@@ -27,12 +42,14 @@ def imported_modules(source: str) -> set[str]:
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module is not None:
-            modules.add(node.module)
+        elif isinstance(node, ast.ImportFrom):
+            modules.add("." * node.level + (node.module or ""))
     return modules
 
 
 def may_be_imported_by_the_domain(module: str) -> bool:
+    if module.startswith("."):
+        return False
     top_level = module.split(".", maxsplit=1)[0]
     if top_level == "transcript":
         return module == "transcript.domain" or module.startswith("transcript.domain.")
@@ -70,6 +87,15 @@ def test_an_import_of_an_adapter_or_the_configuration_is_refused_in_the_domain()
         "transcript.adapters.whisper",
         "transcript.config",
     }
+
+
+def test_a_file_path_from_the_standard_library_is_refused_in_the_domain() -> None:
+    assert modules_the_domain_may_not_import("from pathlib import Path") == {"pathlib"}
+
+
+def test_a_relative_import_is_refused_in_the_domain() -> None:
+    source = "from .. import config\nfrom .errors import TranscriptNotFound"
+    assert modules_the_domain_may_not_import(source) == {"..", ".errors"}
 
 
 def test_an_import_of_the_standard_library_or_the_domain_is_allowed() -> None:

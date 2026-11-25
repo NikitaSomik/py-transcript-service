@@ -18,10 +18,10 @@ base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
 changed=()
 pyfiles=()
 while IFS= read -r file; do
-    [ -f "$file" ] || continue
     changed+=("$file")
+    [ -f "$file" ] || continue
     case "$file" in *.py) pyfiles+=("$file") ;; esac
-done < <({ git diff --name-only --diff-filter=ACMR "$base"; git ls-files --others --exclude-standard; } | sort -u)
+done < <({ git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard; } | sort -u)
 
 if [ ${#changed[@]} -eq 0 ]; then
     echo "Nothing changed; nothing to check."
@@ -53,7 +53,7 @@ no_new_suppressions() {
 
 released_migrations_untouched() {
     local touched
-    touched=$(git diff --name-only --diff-filter=MD "$base" -- migrations/)
+    touched=$(git diff --name-only --no-renames --diff-filter=MD "$base" -- migrations/)
     if [ -n "$touched" ]; then
         echo "$touched"
         echo "These migrations are already on main and may have run. Write a new migration instead."
@@ -64,7 +64,7 @@ released_migrations_untouched() {
 step "no new noqa, type: ignore or skipped tests" no_new_suppressions
 step "released migrations untouched" released_migrations_untouched
 
-if [ ${#pyfiles[@]} -gt 0 ] || printf '%s\n' "${changed[@]}" | grep -qE '^(pyproject\.toml|uv\.lock)$'; then
+if printf '%s\n' "${changed[@]}" | grep -qE '\.py$|^(pyproject\.toml|uv\.lock)$'; then
     if [ ${#pyfiles[@]} -gt 0 ]; then
         step "formatting" uv run --locked ruff format --check "${pyfiles[@]}"
         step "lint" uv run --locked ruff check "${pyfiles[@]}"

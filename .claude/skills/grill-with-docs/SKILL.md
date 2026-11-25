@@ -15,14 +15,15 @@ no code and no tickets: `to-spec` and `to-tickets` take the settled design from 
 ## 1. Learn what is already decided
 
 Before the first question, read `docs/adr/README.md`, the ADRs the topic touches here and
-in the monolith (`symfony-todo-app`) and in Meet (`go-meet-service`), the README's rules
-and the code of the packages involved.
+in the monolith (`symfony-todo-app`) and Meet (`go-meet-service`), the README's rules and
+the code of the packages involved.
 
 Facts come from the code and the docs, never from Nikita: what Transcript owns and what
 the monolith and Meet do, how the neighbouring feature does it, what the tables hold, what
 the model, its library or the standard library do. A fact about a model (its accuracy,
-speed, memory, licence) comes from its documentation or a measurement, never from memory. For a sweep across both repositories, send an Explore subagent.
-Nikita is asked only for decisions.
+speed, memory, licence) comes from its documentation or a measurement, never from memory.
+For a sweep across the three repositories, send an Explore subagent. Nikita is asked only
+for decisions.
 
 ## 2. Interview in rounds
 
@@ -54,9 +55,10 @@ While answers come in:
   otherwise, show where: the code is how it works now, and the question is whether the code
   changes or the design follows it.
 - Stress-test with concrete cases: two requests at once, a message delivered twice, late
-  or out of order, a user from another workspace, an empty parameter, the monolith or Meet
-  not answering, a recording that is silent, hours long, in two languages or corrupt, the
-  worker killed in the middle of a job, a deploy halfway through a migration.
+  or out of order, a user from another workspace, a viewer, an empty parameter, the
+  monolith or Meet not answering, a recording that is silent, hours long, in two languages
+  or corrupt, the worker killed in the middle of a job, a deploy halfway through a
+  migration.
 - A decision that changes the monolith or Meet (its API, its token, a permission, a limit,
   an event it publishes) is recorded in that repository's `docs/adr/`, not here; say so,
   and which record.
@@ -65,15 +67,15 @@ While answers come in:
   the glossary right then: the term, one or two sentences on what it is, the words to
   avoid.
 
-Rounds go on until nothing is open. Then sum up the design in a few lines and ask Nikita to
-confirm it. Nothing is written before he does.
+Rounds go on until nothing is open. Then write the ADRs, uncommitted, and show them with
+the design summed up in a few lines, in one message: one confirmation covers both.
 
 ## 3. Write the ADRs
 
-Propose which decisions get an ADR. One does when it is hard to reverse, would surprise a
-reader without its context, or came out of a real trade-off. A smaller decision goes into
-an existing ADR or nowhere. One ADR holds one decision, so that a later change supersedes
-only what it changes.
+Choose which decisions get an ADR; the summary names those that got none, each with its
+reason. One does when it is hard to reverse, would surprise a reader without its context,
+or came out of a real trade-off. A smaller decision goes into an existing ADR or nowhere.
+One ADR holds one decision, so that a later change supersedes only what it changes.
 
 Each ADR follows `docs/adr/template.md` and the rules in `docs/adr/README.md`, like the
 records around it:
@@ -91,16 +93,24 @@ records around it:
 - A new rule is linked from the README's rules and, if the code does not show it at a
   glance, from the rules in `CLAUDE.md`.
 
-Show the ADRs as a diff. They are drafts until Nikita says they are right. Commits, push and
-the pull request follow `CLAUDE.md`.
+Show the ADRs as a diff, after the summary. They are drafts until Nikita says they are
+right; his corrections go into them, and the design is shown again only if they change it.
+They stay uncommitted, and one ticket carries them into its pull request. So that a
+session that ends or a cloud container that goes away does not lose them, all of the
+grill's edits (the ADRs and their rows in the table, a superseded ADR's status, the
+glossary, the rule lines in the README and `CLAUDE.md`) are
+saved as one patch: `git add -N` the new files, then
+`git diff -- docs/ GLOSSARY.md README.md CLAUDE.md > <folder>/grill-<topic>.patch`, where
+the folder is `/mnt/project-files/tickets/` when it exists, otherwise `.claude/tickets/`.
 
 ## 4. Hand over
 
-End with the ADRs written, the decisions that stayed out of them in a few lines, and the
-next step:
+That same message ends with the next step: "yes" approves the design and the ADRs and runs
+it; "stop" approves only. A correction is applied and the offer made again. On "yes" or
+"stop", the patch is saved first, then the next step runs.
 
-- `/to-spec` when the work shows one of the signs in [to-spec](../to-spec/SKILL.md), and
+- `to-spec` when the work shows one of the signs in [to-spec](../to-spec/SKILL.md), and
   which;
-- `/to-tickets` otherwise, straight from this discussion.
+- `to-tickets` otherwise, straight from this discussion.
 
 Either one reads this conversation, so it runs in this session, before it is cleared.

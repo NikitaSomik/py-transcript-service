@@ -127,10 +127,9 @@ In `.claude/settings.json`:
 
 - Deny rules keep the check configs, `tests/test_architecture.py`, CI, the Makefile and
   `bin/verify-fast` unedited, and refuse commands that throw away work or data, such as
-  `docker compose down -v`.
-  `git push`, opening a pull request, `uv add`, `uv remove` and `uv lock --upgrade` ask
+  `docker compose down -v`. `git push`, opening a pull request, `uv add`, `uv remove` and `uv lock --upgrade` ask
   first.
-- After each edit a hook runs `ruff format` and sorts the imports of the Python code.
+- After each edit of a Python file a hook runs `ruff format` on it and sorts its imports.
 - Before Claude finishes, a hook runs `bin/verify-fast`; while it fails, Claude keeps
   working.
 

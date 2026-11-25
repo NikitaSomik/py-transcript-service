@@ -22,7 +22,8 @@ diagram or call tree, if it reads faster than prose.
 
 What shows the change works, as output, not as a claim:
 
-- A test that failed before the change and passes after: the command and the last lines.
+- When the change adds behaviour, a test that failed before it and passes after: the
+  command and the last lines. A refactor or a docs change shows the checks that cover it.
 - The end of `make verify`.
 - For an API change, one request and its response.
 
