@@ -1,6 +1,6 @@
 # 0009. Transcript exposes Prometheus metrics and writes JSON logs, for the observability stack to collect
 
-- Status: proposed
+- Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
 - Implemented in: #PR
 
@@ -21,7 +21,7 @@ worker is where the time goes.
   per minute of audio, transcriptions waiting in `queued`.
 - **Logs are JSON lines on standard output**, one per event, with the request's
   `X-Request-Id` or the transcription's id; a log collector reads them from Docker.
-- **`/health` says the process is up; `/ready` also checks PostgreSQL and MinIO.** Neither
+- **`/health` says the process is up; `/ready` also checks PostgreSQL and the S3 storage.** Neither
   is routed by nginx from outside.
 - Transcript knows nothing of the stack: when the stack arrives, it only adds the scrape
   targets.

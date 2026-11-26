@@ -19,7 +19,7 @@ _Avoid_: transcription (for the result), text, protocol
 
 **Recording**:
 The audio of one meeting, as Meet hands it over: one track per participant, each a file in
-MinIO.
+the S3 storage.
 _Avoid_: upload, audio file (for the whole), media
 
 **Track**:
@@ -36,3 +36,8 @@ _Avoid_: segment (outside the model's adapter), line, utterance
 The job that turns a recording into a transcript: `queued`, `processing`, then `done` or
 `failed`.
 _Avoid_: task, job (in code), transcript (for the job)
+
+**S3 storage**:
+Where the recordings' files are written by LiveKit and read by Transcript, reached through
+the S3 API only; RustFS in development.
+_Avoid_: MinIO, bucket (for the server), file storage

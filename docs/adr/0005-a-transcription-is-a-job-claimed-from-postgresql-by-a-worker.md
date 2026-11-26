@@ -22,7 +22,7 @@ beside the first. Transcript already keeps its data in PostgreSQL.
   lease.
 - **A worker renews its lease while it works**; a transcription whose lease has run out is
   `queued` again, so the work of a killed worker is picked up by the next one.
-- **A transient failure (MinIO or the database not answering, the worker killed) is tried
+- **A transient failure (the S3 storage or the database not answering, the worker killed) is tried
   again, three times in all**; after the third the transcription is `failed`. A file that
   cannot be decoded, or a track longer than a meeting can be, is `failed` at once.
 - **The phrases and the status `done` are written in one transaction.** A transcription

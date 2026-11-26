@@ -20,28 +20,44 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | What is a transcript? | One per meeting; each participant's track recognized on its own, phrases named by who said them, kept with no deletion in v1 | [0003](docs/adr/0003-a-transcript-belongs-to-its-meeting.md) |
 | What recognizes speech? | faster-whisper, locally, behind `SpeechRecognizer`; the model's size chosen by a measurement | [0004](docs/adr/0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) |
 | How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease and three tries | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
-| What happens to the audio? | Read from MinIO through `AudioStore`, deleted once the transcription is final | [0006](docs/adr/0006-audio-is-read-from-minio-and-deleted-once-the-job-is-final.md) |
+| What happens to the audio? | Read from the S3 storage (RustFS in development) through `AudioStore`, deleted once the transcription is final | [0006](docs/adr/0006-audio-is-read-from-the-s3-storage-and-deleted-once-the-job-is-final.md) |
 | Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith; `404` out of reach, `503` when the monolith is down; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md) |
 | What serves the API? | FastAPI on uvicorn, with the monolith's JSON:API responses | [0008](docs/adr/0008-the-http-api-is-served-by-fastapi.md) |
 | How is it watched? | `/metrics` pulled by Prometheus from the API and the worker, JSON logs on standard output, `/health` and `/ready` | [0009](docs/adr/0009-transcript-exposes-prometheus-metrics-and-json-logs.md) |
+| How does the schema change? | SQL files in `migrations/`, applied in order by `transcript migrate`, forward only | [0010](docs/adr/0010-migrations-are-sql-files-applied-by-transcripts-own-command.md) |
 
 The words are in the [glossary](GLOSSARY.md).
 
 ## What is here now
 
-The rails only: the checks, CI and the setup for Claude Code. What Transcript does, and
-how it talks to the monolith and Meet, is the next design.
+The service's skeleton: the API and the worker as two commands of one image, PostgreSQL
+with its migrations, and the S3 storage. The API answers `/health`, `/ready` and
+`/metrics`; the worker serves its own `/metrics` and claims nothing yet. Every log line is
+JSON on standard output, with the request's `X-Request-Id`.
 
 ## Running it
 
 Python and its tools come from [uv](https://docs.astral.sh/uv/getting-started/installation/),
-which installs the version in `.python-version` by itself.
+which installs the version in `.python-version` by itself. PostgreSQL and RustFS run in
+Docker.
 
 ```sh
 uv sync --locked   # the virtual environment, from uv.lock
-make verify        # everything CI runs
+make up            # the API, the worker, PostgreSQL and RustFS, migrations applied
+make verify        # everything CI runs; the tests use the database of `make up`
 make help          # the other targets
 ```
+
+The image has one entrypoint, `transcript`, with a command:
+
+| Command | Does | Variables |
+|---|---|---|
+| `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials) |
+| `transcript worker` | Runs the worker and serves its `/metrics` | `METRICS_LISTEN_ADDR` (`host:port`) |
+| `transcript migrate` | Applies the SQL files of `migrations/` the database lacks, in order | `DATABASE_URL` |
+
+Every variable is required; a missing or malformed one stops the process with its name.
+Secrets go to `.env.local`, which compose reads and git ignores.
 
 ## How a change is built
 

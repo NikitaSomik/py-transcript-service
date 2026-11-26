@@ -10,7 +10,7 @@ Transcript turns speech into text for the task tracker. The first thing worth tr
 is a meeting: Meet runs the meetings and, by its own decision, records them when the
 creator asks
 ([go-meet-service 0004](https://github.com/NikitaSomik/go-meet-service/blob/main/docs/adr/0004-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md)).
-LiveKit writes each participant's audio as its own file in MinIO; Meet learns when each
+LiveKit writes each participant's audio as its own file in the S3 storage; Meet learns when each
 file is finished and when the meeting has ended. Transcript has to learn which files make
 up a meeting's recording without talking to LiveKit, which only Meet does
 ([go-meet-service 0001](https://github.com/NikitaSomik/go-meet-service/blob/main/docs/adr/0001-livekit-carries-the-media-behind-a-port.md)).
@@ -22,7 +22,7 @@ up a meeting's recording without talking to LiveKit, which only Meet does
 - **Meet hands a recording over with `POST /internal/v1/recordings`**, once the meeting has
   ended and every file of it is finished. The body is plain JSON: the meeting's id, its
   workspace's id, the language the creator chose or none, the tracks, each with the
-  participant's user id, the file's key in MinIO and when the track started, and the
+  participant's user id, the file's key in the S3 storage and when the track started, and the
   users whose track was lost. A recording with no track left is a transcription that is
   `failed` at once.
 - **The endpoint is internal**: under `/internal`, reachable on the private network only;
@@ -46,7 +46,7 @@ up a meeting's recording without talking to LiveKit, which only Meet does
   an upload endpoint and a permission for it, for a source nobody asked for once
   recordings come from Meet.
 - **Meet uploads the files' bytes to Transcript.** Every recording would travel through
-  Meet twice, as a stream Meet has to hold, for files that are already in MinIO.
+  Meet twice, as a stream Meet has to hold, for files that are already in the S3 storage.
 - **An event on RabbitMQ.** Neither service consumes RabbitMQ, and the monolith's messages
   are PHP-serialized (monolith 0036); a queue between two services for one message a
   meeting is more to run than an HTTP call that Meet repeats.

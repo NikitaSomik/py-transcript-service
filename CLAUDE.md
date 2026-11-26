@@ -79,7 +79,7 @@ Python runs on the host through [uv](https://docs.astral.sh/uv/), at the version
   written in one transaction
   ([0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md)).
 - A track's audio is deleted once its transcription is `done` or `failed`
-  ([0006](docs/adr/0006-audio-is-read-from-minio-and-deleted-once-the-job-is-final.md)).
+  ([0006](docs/adr/0006-audio-is-read-from-the-s3-storage-and-deleted-once-the-job-is-final.md)).
 - A transcript outside the user's reach answers `404`; when the monolith does not answer,
   `503` ([0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)).
 
