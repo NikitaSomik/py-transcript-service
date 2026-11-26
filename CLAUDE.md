@@ -69,8 +69,20 @@ Python runs on the host through [uv](https://docs.astral.sh/uv/), at the version
 - Transcript owns transcripts only. Who a user is and what they may do in a workspace
   belong to the monolith; Transcript refers to users, workspaces and meetings by id and
   keeps no copy of them.
-
-The first design grill adds the rest here, each with its ADR.
+- Audio comes only from Meet, handed over on `POST /internal/v1/recordings` with a service
+  token, once per meeting; the same meeting again changes nothing
+  ([0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md)).
+- A meeting has at most one transcript; a phrase keeps the user id of the track it came
+  from; v1 has no way to delete a transcript, and a request to delete one is carried out
+  by hand
+  ([0003](docs/adr/0003-a-transcript-belongs-to-its-meeting.md)).
+- A transcription changes status only through its transitions; the phrases and `done` are
+  written in one transaction
+  ([0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md)).
+- A track's audio is deleted once its transcription is `done` or `failed`
+  ([0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md)).
+- A transcript outside the user's reach answers `404`; when the monolith does not answer,
+  `503` ([0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)).
 
 ## Code
 
@@ -84,14 +96,15 @@ The first design grill adds the rest here, each with its ADR.
   outside (a request, a message, the environment) is parsed into a typed object at the
   edge, once; the domain never sees a `dict` of unknown shape.
 - Errors: a refusal the API or the worker answers is an exception in the domain named
-  after the refusal (`TranscriptNotFound`), mapped to a status or an outcome in one place
-  per entrypoint. `raise … from err` keeps the cause; no bare `except:`, no
+  after the refusal, with PEP 8's `Error` suffix (`TranscriptNotFoundError`), mapped to a
+  status or an outcome in one place per entrypoint. `raise … from err` keeps the cause; no bare `except:`, no
   `except Exception` that swallows. Errors are raised, not logged and raised.
 - Every call over the network has a timeout. Blocking work (the model, the disk) does not
   run on the event loop.
-- No global state: no module-level variables other than constants and the logger, no work
-  at import time. Configuration comes from the environment once, in `transcript.config`,
-  and is passed down; nothing else reads `os.environ`.
+- No global state: no module-level variables other than constants, the logger and a
+  `ContextVar` that carries a request's log context (`REQUEST_ID`), no work at import
+  time. Configuration comes from the environment once, in `transcript.config`, and is
+  passed down; nothing else reads `os.environ`.
 - Time comes from a clock that is passed in where a test needs to control it; nothing
   sleeps in a test.
 - A background task or a thread has an owner who stops it and waits for it.

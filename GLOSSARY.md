@@ -13,5 +13,31 @@ and are not redefined here.
 ## Transcripts
 
 **Transcript**:
-The text of what was said in a recording, in the order it was said.
+The text of what was said in a meeting's recording: its phrases, in the order they
+started. One per meeting at most.
 _Avoid_: transcription (for the result), text, protocol
+
+**Recording**:
+The audio of one meeting, as Meet hands it over: its tracks, each a file in the S3
+storage; a participant who joined more than once has more than one.
+_Avoid_: upload, audio file (for the whole), media
+
+**Track**:
+One participant's audio in a recording, from when their microphone joined the meeting
+to when they left; a participant who joins again has a second track.
+_Avoid_: channel, stream, file (for the track itself)
+
+**Phrase**:
+A stretch of speech from one track, with the participant who said it, its start and its
+end in the meeting's time, and its text.
+_Avoid_: segment (outside the model's adapter), line, utterance
+
+**Transcription**:
+The job that turns a recording into a transcript: `queued`, `processing`, then `done` or
+`failed`.
+_Avoid_: task, job (in code), transcript (for the job)
+
+**S3 storage**:
+Where the recordings' files are written by LiveKit and read by Transcript, reached through
+the S3 API only; RustFS in development.
+_Avoid_: MinIO, bucket (for the server), file storage

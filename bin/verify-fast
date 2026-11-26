@@ -53,7 +53,7 @@ no_new_suppressions() {
 
 released_migrations_untouched() {
     local touched
-    touched=$(git diff --name-only --no-renames --diff-filter=MD "$base" -- migrations/)
+    touched=$(git diff --name-only --no-renames --diff-filter=MD "$base" -- src/transcript/postgres/migrations/)
     if [ -n "$touched" ]; then
         echo "$touched"
         echo "These migrations are already on main and may have run. Write a new migration instead."
