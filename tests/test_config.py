@@ -1,0 +1,98 @@
+import pytest
+
+from transcript.config import (
+    ApiConfig,
+    ListenAddress,
+    MalformedVariableError,
+    MissingVariablesError,
+    WorkerConfig,
+    api_config,
+    database_url,
+    worker_config,
+)
+
+API_ENVIRONMENT = {
+    "LISTEN_ADDR": "127.0.0.1:8080",
+    "DATABASE_URL": "postgresql://transcript:s3cret@db:5432/transcript",
+    "S3_URL": "http://rustfs:9000",
+}
+
+
+def test_the_api_reads_every_variable_it_needs() -> None:
+    assert api_config(API_ENVIRONMENT) == ApiConfig(
+        listen=ListenAddress(host="127.0.0.1", port=8080),
+        database_url="postgresql://transcript:s3cret@db:5432/transcript",
+        s3_url="http://rustfs:9000",
+    )
+
+
+@pytest.mark.parametrize("name", sorted(API_ENVIRONMENT))
+def test_the_api_names_a_variable_that_is_missing(name: str) -> None:
+    environ = {key: value for key, value in API_ENVIRONMENT.items() if key != name}
+
+    with pytest.raises(MissingVariablesError) as refused:
+        api_config(environ)
+
+    assert str(refused.value) == f"missing required environment variables: {name}"
+
+
+@pytest.mark.parametrize("name", sorted(API_ENVIRONMENT))
+def test_an_empty_variable_counts_as_missing(name: str) -> None:
+    with pytest.raises(MissingVariablesError, match=name):
+        api_config({**API_ENVIRONMENT, name: ""})
+
+
+def test_the_api_names_every_missing_variable_at_once() -> None:
+    with pytest.raises(MissingVariablesError) as refused:
+        api_config({})
+
+    assert str(refused.value) == (
+        "missing required environment variables: LISTEN_ADDR, DATABASE_URL, S3_URL"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        pytest.param(
+            "DATABASE_URL", "mysql://transcript:s3cret@db/transcript", id="not postgresql"
+        ),
+        pytest.param("DATABASE_URL", "transcript:s3cret@db/transcript", id="no scheme"),
+        pytest.param("S3_URL", "ftp://transcript:s3cret@rustfs", id="not http"),
+        pytest.param("S3_URL", "http://", id="no host"),
+        pytest.param("S3_URL", "http://transcript:s3cret@rustfs:9000", id="credentials"),
+        pytest.param("LISTEN_ADDR", "8080", id="no host and port"),
+        pytest.param("LISTEN_ADDR", ":8080", id="no host before the port"),
+        pytest.param("LISTEN_ADDR", "127.0.0.1:http", id="a port that is not a number"),
+        pytest.param("LISTEN_ADDR", "127.0.0.1:0", id="port zero"),
+        pytest.param("LISTEN_ADDR", "127.0.0.1:65536", id="a port too high"),
+    ],
+)
+def test_a_malformed_variable_is_named_and_its_value_is_not_shown(name: str, value: str) -> None:
+    with pytest.raises(MalformedVariableError) as refused:
+        api_config({**API_ENVIRONMENT, name: value})
+
+    message = str(refused.value)
+    assert message.startswith(f"{name} must be ")
+    assert "s3cret" not in message
+
+
+def test_the_worker_reads_the_address_of_its_metrics() -> None:
+    assert worker_config({"METRICS_LISTEN_ADDR": "127.0.0.1:9100"}) == WorkerConfig(
+        metrics_listen=ListenAddress(host="127.0.0.1", port=9100)
+    )
+
+
+def test_the_worker_names_the_address_of_its_metrics_when_missing() -> None:
+    with pytest.raises(MissingVariablesError, match="METRICS_LISTEN_ADDR"):
+        worker_config(API_ENVIRONMENT)
+
+
+def test_the_migrations_need_only_the_database_url() -> None:
+    url = "postgres://transcript:s3cret@db/transcript"
+    assert database_url({"DATABASE_URL": url}) == url
+
+
+def test_the_migrations_name_the_database_url_when_missing() -> None:
+    with pytest.raises(MissingVariablesError, match="DATABASE_URL"):
+        database_url({})
