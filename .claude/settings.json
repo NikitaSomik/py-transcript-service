@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"tool_input\", {}).get(\"file_path\", \"\"))'); case \"$f\" in *.py) cd \"$CLAUDE_PROJECT_DIR\" && uv run --frozen ruff check --select I --fix --quiet \"$f\"; uv run --frozen ruff format --quiet \"$f\" ;; esac; true",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" || exit 0; f=$(uv run --frozen python -c 'import json,sys; print(json.load(sys.stdin).get(\"tool_input\", {}).get(\"file_path\", \"\"))'); case \"$f\" in *.py) uv run --frozen ruff check --select I --fix --quiet \"$f\"; uv run --frozen ruff format --quiet \"$f\" ;; esac; true",
             "timeout": 60
           }
         ]
