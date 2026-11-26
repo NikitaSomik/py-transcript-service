@@ -1,12 +1,13 @@
 import asyncio
 import logging
+import time
 from collections.abc import Sequence
 from http import HTTPStatus
 
 from fastapi import FastAPI, Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 
-from transcript.http.request_log import RequestLogMiddleware
+from transcript.http.request_telemetry import RequestTelemetryMiddleware
 from transcript.readiness import Dependency, DependencyUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ def create_app(
         ["method", "route", "status"],
         registry=registry,
     )
-    app.add_middleware(RequestLogMiddleware, requests=requests)
+    app.add_middleware(RequestTelemetryMiddleware, requests=requests)
 
     @app.get("/health")
     async def health() -> Response:
@@ -31,7 +32,10 @@ def create_app(
     @app.get("/ready")
     async def ready() -> Response:
         answers = await asyncio.gather(
-            *(_answers(dependency, within=ready_within) for dependency in dependencies)
+            *(
+                _answers_in_time_or_logs_why_not(dependency, within=ready_within)
+                for dependency in dependencies
+            )
         )
         if all(answers):
             return Response(status_code=HTTPStatus.OK)
@@ -44,25 +48,24 @@ def create_app(
     return app
 
 
-async def _answers(dependency: Dependency, *, within: float) -> bool:
-    """Whether the dependency answers in time; logs why when it does not."""
+async def _answers_in_time_or_logs_why_not(dependency: Dependency, *, within: float) -> bool:
+    started = time.perf_counter()
     try:
         async with asyncio.timeout(within):
             await dependency.check()
     except DependencyUnavailableError as error:
-        logger.warning(
-            "not ready: %s does not answer: %s",
-            dependency.name,
-            error,
-            extra={"dependency": dependency.name},
-        )
-        return False
+        reason = str(error)
     except TimeoutError:
-        logger.warning(
-            "not ready: %s does not answer within %ss",
-            dependency.name,
-            within,
-            extra={"dependency": dependency.name},
-        )
-        return False
-    return True
+        reason = f"no answer within {within}s"
+    else:
+        return True
+    logger.warning(
+        "not ready: %s does not answer",
+        dependency.name,
+        extra={
+            "dependency": dependency.name,
+            "error": reason,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 3),
+        },
+    )
+    return False

@@ -85,4 +85,7 @@ async def test_ready_logs_which_dependency_does_not_answer(
         await client.get("/ready")
 
     lines = [json.loads(line) for line in logs.getvalue().splitlines()]
-    assert [line["dependency"] for line in lines if "dependency" in line] == ["s3"]
+    [not_ready] = [line for line in lines if "dependency" in line]
+    assert not_ready["dependency"] == "s3"
+    assert not_ready["error"] == "ConnectError: All connection attempts failed"
+    assert isinstance(not_ready["duration_ms"], float)

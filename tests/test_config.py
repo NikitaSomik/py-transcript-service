@@ -88,6 +88,19 @@ def test_the_worker_names_the_address_of_its_metrics_when_missing() -> None:
         worker_config(API_ENVIRONMENT)
 
 
+@pytest.mark.parametrize("value", ["9100", "127.0.0.1:0", "127.0.0.1:metrics"])
+def test_the_worker_refuses_a_malformed_address_of_its_metrics(value: str) -> None:
+    with pytest.raises(MalformedVariableError, match=r"^METRICS_LISTEN_ADDR must be "):
+        worker_config({"METRICS_LISTEN_ADDR": value})
+
+
+def test_the_migrations_refuse_a_database_url_that_is_not_postgresql() -> None:
+    with pytest.raises(MalformedVariableError) as refused:
+        database_url({"DATABASE_URL": "mysql://transcript:s3cret@db/transcript"})
+
+    assert str(refused.value) == "DATABASE_URL must be a postgresql:// URL"
+
+
 def test_the_migrations_need_only_the_database_url() -> None:
     url = "postgres://transcript:s3cret@db/transcript"
     assert database_url({"DATABASE_URL": url}) == url

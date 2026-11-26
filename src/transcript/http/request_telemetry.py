@@ -19,7 +19,7 @@ _FIT_FOR_A_LOG = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 
 
-class RequestLogMiddleware:
+class RequestTelemetryMiddleware:
     """Gives every request an id, returns it in `X-Request-Id`, logs one line when the
     request is answered and counts it by route and status."""
 

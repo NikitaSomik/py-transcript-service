@@ -1,6 +1,5 @@
 import io
 import json
-from typing import cast
 
 import pytest
 
@@ -10,8 +9,13 @@ pytestmark = pytest.mark.anyio
 
 
 def request_lines(logs: io.StringIO) -> list[dict[str, object]]:
-    lines = [cast("dict[str, object]", json.loads(line)) for line in logs.getvalue().splitlines()]
-    return [line for line in lines if line["message"] == "request"]
+    lines: list[dict[str, object]] = []
+    for text in logs.getvalue().splitlines():
+        line = json.loads(text)
+        assert isinstance(line, dict)
+        if line["message"] == "request":
+            lines.append(line)
+    return lines
 
 
 async def test_a_request_keeps_the_id_it_came_with_and_logs_it(
