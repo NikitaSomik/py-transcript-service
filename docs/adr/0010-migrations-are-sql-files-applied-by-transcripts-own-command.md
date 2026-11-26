@@ -13,9 +13,11 @@ that reached `main` may have run somewhere, so it is never edited (`bin/verify-f
 
 ## Decision
 
-- **A migration is a SQL file in `migrations/`**, named by a five-digit number and lowercase
-  words (`00001_create_transcriptions.sql`); a file named otherwise, or a number taken
-  twice, refuses them all before any is applied.
+- **A migration is a SQL file in `src/transcript/postgres/migrations/`, shipped inside the
+  package** and read with `importlib.resources`, so that the image holds only the
+  installed environment (uv's `--no-editable`, no source tree). It is named by a five-digit
+  number and lowercase words (`00001_create_transcriptions.sql`); a file named otherwise, or
+  a number taken twice, refuses them all before any is applied.
 - **`transcript migrate` applies the files the database lacks, in order, each in a
   transaction of its own**, and records each in `schema_migrations`; a second run changes
   nothing. Two runs at once wait on an advisory lock, so each file runs once.

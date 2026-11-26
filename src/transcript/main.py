@@ -18,7 +18,7 @@ from transcript.http.app import create_app
 from transcript.logs import json_log_handler
 from transcript.metrics import new_registry
 from transcript.postgres.database import PostgreSQL, new_pool
-from transcript.postgres.migrations import apply_migrations, repository_migrations
+from transcript.postgres.migrate import apply_migrations, packaged_migrations
 from transcript.s3.endpoint import S3Endpoint
 from transcript.worker import run_worker_until_signalled
 
@@ -55,7 +55,7 @@ def run(command: Sequence[str], environ: Mapping[str, str]) -> None:
         case ["worker"]:
             asyncio.run(run_worker_until_signalled(worker_config(environ)))
         case ["migrate"]:
-            applied = apply_migrations(database_url(environ), repository_migrations())
+            applied = apply_migrations(database_url(environ), packaged_migrations())
             logger.info("the database is at the newest migration", extra={"applied": applied})
         case _:
             raise UnknownCommandError(f"transcript takes one command: {COMMANDS}")

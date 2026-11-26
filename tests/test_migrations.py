@@ -4,7 +4,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from transcript.postgres.migrations import MalformedMigrationError, apply_migrations
+from transcript.postgres.migrate import MalformedMigrationError, apply_migrations
 
 
 def write(directory: Path, name: str, statements: str) -> None:

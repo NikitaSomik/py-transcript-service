@@ -33,7 +33,7 @@ def test_run_stops_at_start_naming_what_is_missing(command: list[str], missing: 
     assert str(refused.value) == f"missing required environment variables: {missing}"
 
 
-def test_migrate_brings_the_database_to_the_migrations_of_the_repository(
+def test_migrate_brings_the_database_to_the_migrations_in_the_package(
     empty_database: str,
 ) -> None:
     run(["migrate"], {"DATABASE_URL": empty_database})

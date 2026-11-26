@@ -1,5 +1,6 @@
 import re
-from pathlib import Path
+from importlib import resources
+from importlib.resources.abc import Traversable
 
 import psycopg
 
@@ -13,13 +14,12 @@ class MalformedMigrationError(Exception):
     pass
 
 
-def repository_migrations() -> Path:
-    """The repository's `migrations/`, where `bin/verify-fast` guards the released ones. The
-    image installs the project editable, from `/app/src`, so the path holds there too."""
-    return Path(__file__).parents[3] / "migrations"
+def packaged_migrations() -> Traversable:
+    """The SQL files shipped inside the package, so that the image needs no source tree."""
+    return resources.files("transcript.postgres") / "migrations"
 
 
-def apply_migrations(database_url: str, directory: Path) -> list[str]:
+def apply_migrations(database_url: str, directory: Traversable) -> list[str]:
     """Apply the migrations of `directory` that the database lacks, in order, each in a
     transaction of its own, and return their names."""
     migrations = _migrations_in(directory)
@@ -33,21 +33,23 @@ def apply_migrations(database_url: str, directory: Path) -> list[str]:
         )
         done = {name for (name,) in connection.execute("SELECT name FROM schema_migrations")}
         for migration in migrations:
-            if migration.stem in done:
+            name = migration.name.removesuffix(".sql")
+            if name in done:
                 continue
             with connection.transaction():
                 connection.execute(migration.read_bytes())
-                connection.execute(
-                    "INSERT INTO schema_migrations (name) VALUES (%s)", (migration.stem,)
-                )
-            applied.append(migration.stem)
+                connection.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (name,))
+            applied.append(name)
     return applied
 
 
-def _migrations_in(directory: Path) -> list[Path]:
+def _migrations_in(directory: Traversable) -> list[Traversable]:
     """The migrations in the order they apply; a file that is not named as one, or that
     takes another's number, refuses them all."""
-    migrations = sorted(path for path in directory.iterdir() if not path.name.startswith("."))
+    migrations = sorted(
+        (path for path in directory.iterdir() if not path.name.startswith(".")),
+        key=lambda path: path.name,
+    )
     named_by_number: dict[str, str] = {}
     for migration in migrations:
         name = _NAME.fullmatch(migration.name)
