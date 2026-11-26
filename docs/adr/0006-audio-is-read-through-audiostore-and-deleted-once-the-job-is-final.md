@@ -40,7 +40,8 @@ transcript exists, nobody has asked to listen to the meeting again.
 
 ## Consequences
 
-- No audio outlives its transcription by more than a worker's round; the transcript is all
+- No audio outlives its transcription longer than it takes the S3 storage to answer a
+  delete again: the worker retries on each round while it is down. The transcript is all
   that remains of a recording.
 - Replaying a recording after a model change is impossible.
 - Revisit when readers ask to hear a passage, or when a new model is worth running on old
