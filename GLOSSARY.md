@@ -18,8 +18,8 @@ started. One per meeting at most.
 _Avoid_: transcription (for the result), text, protocol
 
 **Recording**:
-The audio of one meeting, as Meet hands it over: one track per participant, each a file in
-the S3 storage.
+The audio of one meeting, as Meet hands it over: its tracks, each a file in the S3
+storage; a participant who joined more than once has more than one.
 _Avoid_: upload, audio file (for the whole), media
 
 **Track**:

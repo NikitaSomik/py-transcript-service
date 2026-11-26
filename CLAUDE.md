@@ -73,13 +73,14 @@ Python runs on the host through [uv](https://docs.astral.sh/uv/), at the version
   token, once per meeting; the same meeting again changes nothing
   ([0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md)).
 - A meeting has at most one transcript; a phrase keeps the user id of the track it came
-  from; a transcript is never deleted in v1
+  from; v1 has no way to delete a transcript, and a request to delete one is carried out
+  by hand
   ([0003](docs/adr/0003-a-transcript-belongs-to-its-meeting.md)).
 - A transcription changes status only through its transitions; the phrases and `done` are
   written in one transaction
   ([0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md)).
 - A track's audio is deleted once its transcription is `done` or `failed`
-  ([0006](docs/adr/0006-audio-is-read-from-the-s3-storage-and-deleted-once-the-job-is-final.md)).
+  ([0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md)).
 - A transcript outside the user's reach answers `404`; when the monolith does not answer,
   `503` ([0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)).
 
