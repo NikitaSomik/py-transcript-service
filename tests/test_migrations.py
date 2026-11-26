@@ -153,3 +153,11 @@ def test_a_test_database_named_in_the_query_gives_way_to_the_new_one() -> None:
     assert the_url_of_another_database(url, "other") == (
         "postgresql://transcript:secret@127.0.0.1:5434/other?sslmode=disable"
     )
+
+
+def test_the_other_options_of_a_test_database_keep_their_encoding() -> None:
+    url = "postgresql://transcript@127.0.0.1/transcript?dbname=transcript&sslrootcert=/certs/my%20ca.pem"
+
+    assert the_url_of_another_database(url, "other") == (
+        "postgresql://transcript@127.0.0.1/other?sslrootcert=/certs/my%20ca.pem"
+    )

@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import override
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import urlsplit
 
 import psycopg
 import pytest
@@ -32,10 +32,11 @@ def database_url() -> str:
 
 def the_url_of_another_database(database_url: str, name: str) -> str:
     """The same server and credentials with another database; a `dbname` in the query
-    would win over the path, so it goes."""
+    would win over the path, so it goes. The other options stay as written, since
+    re-encoding them would turn a `%20` into a `+`, which libpq reads as a plus."""
     url = urlsplit(database_url)
-    options = [(key, value) for key, value in parse_qsl(url.query) if key != "dbname"]
-    return url._replace(path=f"/{name}", query=urlencode(options)).geturl()
+    options = [option for option in url.query.split("&") if option.split("=")[0] != "dbname"]
+    return url._replace(path=f"/{name}", query="&".join(options)).geturl()
 
 
 @pytest.fixture
