@@ -1,0 +1,92 @@
+services:
+  api:
+    build: .
+    command: ["api"]
+    restart: unless-stopped
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      LISTEN_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgresql://transcript:secret@transcript-db:5432/transcript
+      S3_URL: http://rustfs:9000
+    ports:
+      - "127.0.0.1:${TRANSCRIPT_HOST_PORT:-8082}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    command: ["worker"]
+    restart: unless-stopped
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      METRICS_LISTEN_ADDR: 0.0.0.0:9100
+    ports:
+      - "127.0.0.1:${TRANSCRIPT_WORKER_METRICS_HOST_PORT:-9100}:9100"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  migrate:
+    build: .
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: postgresql://transcript:secret@transcript-db:5432/transcript
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    networks:
+      default:
+        aliases:
+          - transcript-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: transcript
+      POSTGRES_USER: transcript
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U transcript -d transcript"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    environment:
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_ACCESS_KEY: transcript
+      RUSTFS_SECRET_KEY: transcript-secret
+    ports:
+      - "127.0.0.1:${RUSTFS_HOST_PORT:-9002}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_HOST_PORT:-9003}:9001"
+    volumes:
+      - rustfs_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  db_data:
+  rustfs_data:
