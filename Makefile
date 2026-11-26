@@ -1,7 +1,22 @@
 .DEFAULT_GOAL := help
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: help sync fmt check-fmt lint typecheck audit test verify-fast verify
+.PHONY: help build up down logs sync fmt check-fmt lint typecheck audit test verify-fast verify
+
+TEST_DATABASE_URL ?= postgresql://transcript:secret@127.0.0.1:5434/transcript
+
+## —— Docker ——————————————————————————————————————
+build:          ## Rebuild the Transcript image
+	docker compose build
+
+up:             ## Start the API, the worker, PostgreSQL and RustFS, migrations applied
+	docker compose up -d --wait
+
+down:           ## Stop the containers
+	docker compose down
+
+logs:           ## Follow the containers' logs
+	docker compose logs -f
 
 ## —— Setup ———————————————————————————————————————
 sync:           ## Install the locked dependencies into .venv
@@ -26,8 +41,8 @@ audit:          ## Check the locked dependencies for known vulnerabilities
 	uv run --locked pip-audit --strict --disable-pip --require-hashes -r .audit-requirements.txt || { rm -f .audit-requirements.txt; exit 1; }
 	rm -f .audit-requirements.txt
 
-test:           ## Run the tests
-	uv run --locked pytest
+test:           ## Run the tests; needs the database of `make up`
+	TEST_DATABASE_URL='$(TEST_DATABASE_URL)' uv run --locked pytest
 
 verify-fast:    ## Quick checks over what this branch changed
 	bin/verify-fast
