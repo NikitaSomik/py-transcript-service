@@ -69,8 +69,19 @@ Python runs on the host through [uv](https://docs.astral.sh/uv/), at the version
 - Transcript owns transcripts only. Who a user is and what they may do in a workspace
   belong to the monolith; Transcript refers to users, workspaces and meetings by id and
   keeps no copy of them.
-
-The first design grill adds the rest here, each with its ADR.
+- Audio comes only from Meet, handed over on `POST /internal/v1/recordings` with a service
+  token, once per meeting; the same meeting again changes nothing
+  ([0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md)).
+- A meeting has at most one transcript; a phrase keeps the user id of the track it came
+  from; a transcript is never deleted in v1
+  ([0003](docs/adr/0003-a-transcript-belongs-to-its-meeting.md)).
+- A transcription changes status only through its transitions; the phrases and `done` are
+  written in one transaction
+  ([0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md)).
+- A track's audio is deleted once its transcription is `done` or `failed`
+  ([0006](docs/adr/0006-audio-is-read-from-minio-and-deleted-once-the-job-is-final.md)).
+- A transcript outside the user's reach answers `404`; when the monolith does not answer,
+  `503` ([0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)).
 
 ## Code
 
