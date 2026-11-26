@@ -96,14 +96,15 @@ Python runs on the host through [uv](https://docs.astral.sh/uv/), at the version
   outside (a request, a message, the environment) is parsed into a typed object at the
   edge, once; the domain never sees a `dict` of unknown shape.
 - Errors: a refusal the API or the worker answers is an exception in the domain named
-  after the refusal (`TranscriptNotFound`), mapped to a status or an outcome in one place
-  per entrypoint. `raise … from err` keeps the cause; no bare `except:`, no
+  after the refusal, with PEP 8's `Error` suffix (`TranscriptNotFoundError`), mapped to a
+  status or an outcome in one place per entrypoint. `raise … from err` keeps the cause; no bare `except:`, no
   `except Exception` that swallows. Errors are raised, not logged and raised.
 - Every call over the network has a timeout. Blocking work (the model, the disk) does not
   run on the event loop.
-- No global state: no module-level variables other than constants and the logger, no work
-  at import time. Configuration comes from the environment once, in `transcript.config`,
-  and is passed down; nothing else reads `os.environ`.
+- No global state: no module-level variables other than constants, the logger and a
+  `ContextVar` that carries a request's log context (`REQUEST_ID`), no work at import
+  time. Configuration comes from the environment once, in `transcript.config`, and is
+  passed down; nothing else reads `os.environ`.
 - Time comes from a clock that is passed in where a test needs to control it; nothing
   sleeps in a test.
 - A background task or a thread has an owner who stops it and waits for it.
