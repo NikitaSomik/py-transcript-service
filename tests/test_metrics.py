@@ -1,4 +1,6 @@
-import threading
+import asyncio
+import os
+import signal
 from http import HTTPStatus
 
 import httpx
@@ -7,7 +9,7 @@ import pytest
 from tests.running import Transcript
 from transcript.config import ListenAddress, WorkerConfig
 from transcript.metrics import new_registry
-from transcript.worker import metrics_served, run_worker
+from transcript.worker import metrics_served, run_worker, run_worker_until_signalled
 
 
 @pytest.mark.anyio
@@ -67,8 +69,25 @@ def test_the_worker_stops_serving_its_metrics_once_stopped() -> None:
         httpx.get(f"http://127.0.0.1:{port}/metrics", trust_env=False)
 
 
-def test_the_worker_returns_once_told_to_stop() -> None:
-    stop = threading.Event()
+@pytest.mark.anyio
+async def test_the_worker_returns_once_told_to_stop() -> None:
+    stop = asyncio.Event()
     stop.set()
 
-    run_worker(WorkerConfig(metrics_listen=ListenAddress(host="127.0.0.1", port=0)), stop)
+    await run_worker(WorkerConfig(metrics_listen=ListenAddress(host="127.0.0.1", port=0)), stop)
+
+
+@pytest.mark.anyio
+async def test_the_worker_stops_on_sigterm(closed_port: int) -> None:
+    config = WorkerConfig(metrics_listen=ListenAddress(host="127.0.0.1", port=closed_port))
+    working = asyncio.create_task(run_worker_until_signalled(config))
+    await asyncio.sleep(0)
+    assert signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL, "the worker took no signal"
+
+    os.kill(os.getpid(), signal.SIGTERM)
+
+    async with asyncio.timeout(5):
+        await working
+    async with httpx.AsyncClient(trust_env=False) as client:
+        with pytest.raises(httpx.ConnectError):
+            await client.get(f"http://127.0.0.1:{closed_port}/metrics")

@@ -1,22 +1,26 @@
 import asyncio
 import logging
 import os
-import signal
 import sys
-import threading
 from collections.abc import Mapping, Sequence
 
 import httpx
 import uvicorn
 
-from transcript.config import ApiConfig, ConfigurationError, api_config, database_url, worker_config
+from transcript.config import (
+    ApiConfig,
+    ConfigurationError,
+    api_config,
+    database_url,
+    worker_config,
+)
 from transcript.http.app import create_app
 from transcript.logs import json_log_handler
 from transcript.metrics import new_registry
 from transcript.postgres.database import PostgreSQL, new_pool
-from transcript.postgres.migrations import REPOSITORY_MIGRATIONS, apply_migrations
+from transcript.postgres.migrations import apply_migrations, repository_migrations
 from transcript.s3.endpoint import S3Endpoint
-from transcript.worker import run_worker
+from transcript.worker import run_worker_until_signalled
 
 logger = logging.getLogger(__name__)
 
@@ -49,13 +53,9 @@ def run(command: Sequence[str], environ: Mapping[str, str]) -> None:
         case ["api"]:
             asyncio.run(_serve_api(api_config(environ)))
         case ["worker"]:
-            config = worker_config(environ)
-            stop = threading.Event()
-            signal.signal(signal.SIGTERM, lambda *_: stop.set())
-            signal.signal(signal.SIGINT, lambda *_: stop.set())
-            run_worker(config, stop)
+            asyncio.run(run_worker_until_signalled(worker_config(environ)))
         case ["migrate"]:
-            applied = apply_migrations(database_url(environ), REPOSITORY_MIGRATIONS)
+            applied = apply_migrations(database_url(environ), repository_migrations())
             logger.info("the database is at the newest migration", extra={"applied": applied})
         case _:
             raise UnknownCommandError(f"transcript takes one command: {COMMANDS}")

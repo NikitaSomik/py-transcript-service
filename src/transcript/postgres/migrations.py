@@ -3,8 +3,6 @@ from pathlib import Path
 
 import psycopg
 
-REPOSITORY_MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
-
 _NAME = re.compile(r"(?P<number>\d{5})_[a-z0-9_]+\.sql")
 
 # Held for the whole run, so that two runs at once apply each migration once.
@@ -13,6 +11,12 @@ _ONE_RUN_AT_A_TIME = 7_019_000_001
 
 class MalformedMigrationError(Exception):
     pass
+
+
+def repository_migrations() -> Path:
+    """The repository's `migrations/`, where `bin/verify-fast` guards the released ones. The
+    image installs the project editable, from `/app/src`, so the path holds there too."""
+    return Path(__file__).parents[3] / "migrations"
 
 
 def apply_migrations(database_url: str, directory: Path) -> list[str]:
