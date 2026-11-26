@@ -1,6 +1,9 @@
 # py-transcript-service
 
 ![CI](https://github.com/NikitaSomik/py-transcript-service/actions/workflows/ci.yml/badge.svg)
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
+![mypy](https://img.shields.io/badge/mypy-strict-brightgreen)
 
 Transcript: the speech-to-text service of a task tracker, a Python service beside the
 Symfony monolith [symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app) and
