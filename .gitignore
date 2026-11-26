@@ -1,0 +1,13 @@
+/.venv/
+__pycache__/
+*.py[cod]
+/.mypy_cache/
+/.ruff_cache/
+/.pytest_cache/
+/.coverage
+/.audit-requirements.txt
+/dist/
+/.env.local
+/.claude/plans/
+/.claude/tickets/
+/.claude/settings.local.json

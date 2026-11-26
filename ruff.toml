@@ -1,0 +1,23 @@
+target-version = "py313"
+line-length = 100
+src = ["src", "tests"]
+
+[lint]
+select = [
+    "F", "E", "W", "I", "N", "UP", "B", "A", "C4", "DTZ", "T10", "T20", "ISC", "PIE",
+    "PT", "RET", "SIM", "TID", "ARG", "PTH", "PL", "TRY", "RUF", "S", "BLE", "FBT",
+    "ASYNC", "LOG", "G", "ERA", "PERF", "FURB",
+]
+ignore = [
+    "TRY003",
+    "PLR2004",
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "ARG001"]
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[lint.isort]
+known-first-party = ["transcript"]

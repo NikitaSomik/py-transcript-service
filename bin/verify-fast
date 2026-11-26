@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Quick checks over what this branch changed, committed or not: `make verify-fast`; the Stop
+# hook runs it before Claude finishes. `make verify` runs everything CI runs.
+#
+# Besides formatting, lint, types and the tests, it refuses what would hide a problem instead
+# of fixing it: a new noqa, type: ignore or skipped test, and a changed migration that is
+# already on main.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+if ! command -v uv >/dev/null; then
+    echo "uv is not installed; see the README." >&2
+    exit 2
+fi
+
+base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
+
+changed=()
+pyfiles=()
+while IFS= read -r file; do
+    changed+=("$file")
+    [ -f "$file" ] || continue
+    case "$file" in *.py) pyfiles+=("$file") ;; esac
+done < <({ git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard; } | sort -u)
+
+if [ ${#changed[@]} -eq 0 ]; then
+    echo "Nothing changed; nothing to check."
+    exit 0
+fi
+
+failed=()
+step() {
+    local name=$1
+    shift
+    echo "==> $name"
+    if ! "$@"; then
+        failed+=("$name")
+    fi
+}
+
+no_new_suppressions() {
+    local found
+    found=$({
+        git diff -U0 "$base" -- '*.py' | grep -E '^\+[^+]'
+        git ls-files --others --exclude-standard -- '*.py' | xargs -r cat
+    } | grep -E '#\s*(noqa|type:\s*ignore|pragma:\s*no\s*cover)|pytest\.(skip|xfail|importorskip)|mark\.(skip|skipif|xfail)')
+    if [ -n "$found" ]; then
+        echo "$found"
+        echo "Fix the cause instead of silencing a check or skipping a test."
+        return 1
+    fi
+}
+
+released_migrations_untouched() {
+    local touched
+    touched=$(git diff --name-only --no-renames --diff-filter=MD "$base" -- migrations/)
+    if [ -n "$touched" ]; then
+        echo "$touched"
+        echo "These migrations are already on main and may have run. Write a new migration instead."
+        return 1
+    fi
+}
+
+step "no new noqa, type: ignore or skipped tests" no_new_suppressions
+step "released migrations untouched" released_migrations_untouched
+
+if printf '%s\n' "${changed[@]}" | grep -qE '\.py$|^(pyproject\.toml|uv\.lock)$'; then
+    if [ ${#pyfiles[@]} -gt 0 ]; then
+        step "formatting" uv run --locked ruff format --check "${pyfiles[@]}"
+        step "lint" uv run --locked ruff check "${pyfiles[@]}"
+    fi
+    step "types" make --no-print-directory typecheck
+    step "tests" make --no-print-directory test
+fi
+
+if [ ${#failed[@]} -gt 0 ]; then
+    echo
+    echo "Failed: ${failed[*]}"
+    exit 1
+fi
+
+echo
+echo "All quick checks passed. Run 'make verify' for everything CI runs."
