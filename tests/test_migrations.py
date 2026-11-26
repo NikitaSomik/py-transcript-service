@@ -4,6 +4,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from tests.conftest import the_url_of_another_database
 from transcript.postgres.migrate import MalformedMigrationError, apply_migrations
 
 
@@ -142,3 +143,13 @@ def test_a_hidden_file_among_the_migrations_is_not_one(
     write(two_migrations, ".gitkeep", "")
 
     assert len(apply_migrations(empty_database, two_migrations)) == 2
+
+
+def test_a_test_database_named_in_the_query_gives_way_to_the_new_one() -> None:
+    url = (
+        "postgresql://transcript:secret@127.0.0.1:5434/transcript?dbname=transcript&sslmode=disable"
+    )
+
+    assert the_url_of_another_database(url, "other") == (
+        "postgresql://transcript:secret@127.0.0.1:5434/other?sslmode=disable"
+    )

@@ -104,8 +104,11 @@ def _s3_url(name: str, text: str) -> str:
     try:
         url = urlsplit(text)
         host = url.hostname
+        port = url.port
     except ValueError as malformed:
         raise MalformedVariableError(name, must_be=must_be) from malformed
     if url.scheme not in {"http", "https"} or not host or url.username or url.password:
+        raise MalformedVariableError(name, must_be=must_be)
+    if port == 0:
         raise MalformedVariableError(name, must_be=must_be)
     return text

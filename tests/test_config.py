@@ -61,11 +61,14 @@ def test_the_api_names_every_missing_variable_at_once() -> None:
         pytest.param("S3_URL", "ftp://transcript:s3cret@rustfs", id="not http"),
         pytest.param("S3_URL", "http://", id="no host"),
         pytest.param("S3_URL", "http://transcript:s3cret@rustfs:9000", id="credentials"),
+        pytest.param("S3_URL", "http://rustfs:s3", id="a port that is not a number"),
+        pytest.param("S3_URL", "http://rustfs:70000", id="a port too high"),
+        pytest.param("S3_URL", "http://rustfs:0", id="port zero"),
         pytest.param("LISTEN_ADDR", "8080", id="no host and port"),
         pytest.param("LISTEN_ADDR", ":8080", id="no host before the port"),
-        pytest.param("LISTEN_ADDR", "127.0.0.1:http", id="a port that is not a number"),
-        pytest.param("LISTEN_ADDR", "127.0.0.1:0", id="port zero"),
-        pytest.param("LISTEN_ADDR", "127.0.0.1:65536", id="a port too high"),
+        pytest.param("LISTEN_ADDR", "127.0.0.1:http", id="a listen port that is not a number"),
+        pytest.param("LISTEN_ADDR", "127.0.0.1:0", id="listen port zero"),
+        pytest.param("LISTEN_ADDR", "127.0.0.1:65536", id="a listen port too high"),
     ],
 )
 def test_a_malformed_variable_is_named_and_its_value_is_not_shown(name: str, value: str) -> None:

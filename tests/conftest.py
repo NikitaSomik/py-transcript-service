@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import override
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import psycopg
 import pytest
@@ -30,13 +30,21 @@ def database_url() -> str:
     return url
 
 
+def the_url_of_another_database(database_url: str, name: str) -> str:
+    """The same server and credentials with another database; a `dbname` in the query
+    would win over the path, so it goes."""
+    url = urlsplit(database_url)
+    options = [(key, value) for key, value in parse_qsl(url.query) if key != "dbname"]
+    return url._replace(path=f"/{name}", query=urlencode(options)).geturl()
+
+
 @pytest.fixture
 def empty_database(database_url: str) -> Iterator[str]:
     name = f"transcript_test_{uuid.uuid4().hex}"
     with psycopg.connect(database_url, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     try:
-        yield urlsplit(database_url)._replace(path=f"/{name}").geturl()
+        yield the_url_of_another_database(database_url, name)
     finally:
         with psycopg.connect(database_url, autocommit=True) as admin:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
