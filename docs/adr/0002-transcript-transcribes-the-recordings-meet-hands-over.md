@@ -1,7 +1,7 @@
 # 0002. Transcript transcribes the recordings of meetings that Meet hands over on an internal endpoint
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
+- Date: 2026-11-27
 - Implemented in: #4
 
 ## Context

@@ -34,7 +34,7 @@ Statuses:
 | # | Decision | Status | Date |
 |---|---|---|---|
 | [0001](0001-the-code-is-checked-by-ruff-mypy-and-an-architecture-test-through-uv.md) | The code is checked by ruff, `mypy --strict` and an architecture test, through uv, on the host and in CI alike | accepted | 2026-11-26 |
-| [0002](0002-transcript-transcribes-the-recordings-meet-hands-over.md) | Transcript transcribes the recordings of meetings that Meet hands over on an internal endpoint | accepted | |
+| [0002](0002-transcript-transcribes-the-recordings-meet-hands-over.md) | Transcript transcribes the recordings of meetings that Meet hands over on an internal endpoint | accepted | 2026-11-27 |
 | [0003](0003-a-transcript-belongs-to-its-meeting.md) | A transcript belongs to its meeting, and each phrase to the participant who said it | proposed | |
 | [0004](0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) | Speech is recognized locally by faster-whisper, behind the `SpeechRecognizer` port | proposed | |
 | [0005](0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) | A transcription is a job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED` | proposed | |
