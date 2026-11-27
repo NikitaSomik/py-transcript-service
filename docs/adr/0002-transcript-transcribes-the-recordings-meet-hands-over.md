@@ -1,6 +1,6 @@
 # 0002. Transcript transcribes the recordings of meetings that Meet hands over on an internal endpoint
 
-- Status: proposed
+- Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
 - Implemented in: #PR
 

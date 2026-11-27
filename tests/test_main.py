@@ -21,7 +21,7 @@ def test_run_refuses_a_command_it_does_not_have(command: list[str]) -> None:
 @pytest.mark.parametrize(
     ("command", "missing"),
     [
-        pytest.param(["api"], "LISTEN_ADDR, DATABASE_URL, S3_URL", id="api"),
+        pytest.param(["api"], "LISTEN_ADDR, DATABASE_URL, S3_URL, RECORDINGS_TOKEN", id="api"),
         pytest.param(["worker"], "METRICS_LISTEN_ADDR", id="worker"),
         pytest.param(["migrate"], "DATABASE_URL", id="migrate"),
     ],

@@ -1,8 +1,8 @@
 # 0009. Transcript exposes Prometheus metrics and writes JSON logs, for the observability stack to collect
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #PR
+- Date: 2026-11-26
+- Implemented in: #2
 
 ## Context
 

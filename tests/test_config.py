@@ -15,6 +15,7 @@ API_ENVIRONMENT = {
     "LISTEN_ADDR": "127.0.0.1:8080",
     "DATABASE_URL": "postgresql://transcript:s3cret@db:5432/transcript",
     "S3_URL": "http://rustfs:9000",
+    "RECORDINGS_TOKEN": "s3cret-shared-with-meet",
 }
 
 
@@ -23,7 +24,14 @@ def test_the_api_reads_every_variable_it_needs() -> None:
         listen=ListenAddress(host="127.0.0.1", port=8080),
         database_url="postgresql://transcript:s3cret@db:5432/transcript",
         s3_url="http://rustfs:9000",
+        recordings_token=API_ENVIRONMENT["RECORDINGS_TOKEN"],
     )
+
+
+def test_the_api_configuration_does_not_show_its_secrets() -> None:
+    shown = repr(api_config(API_ENVIRONMENT))
+
+    assert "s3cret" not in shown
 
 
 @pytest.mark.parametrize("name", sorted(API_ENVIRONMENT))
@@ -47,7 +55,8 @@ def test_the_api_names_every_missing_variable_at_once() -> None:
         api_config({})
 
     assert str(refused.value) == (
-        "missing required environment variables: LISTEN_ADDR, DATABASE_URL, S3_URL"
+        "missing required environment variables:"
+        " LISTEN_ADDR, DATABASE_URL, S3_URL, RECORDINGS_TOKEN"
     )
 
 

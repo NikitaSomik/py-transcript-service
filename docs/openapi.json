@@ -1,0 +1,588 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Transcript",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "summary": "Ready",
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Metrics",
+        "operationId": "metrics_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/recordings": {
+      "post": {
+        "summary": "Hand over the recording of a meeting",
+        "description": "Meet hands over a meeting's recording once the meeting has ended. The first hand-over queues its transcription; the same meeting again changes nothing. A recording with no track left is a transcription failed at once.",
+        "operationId": "hand_over_internal_v1_recordings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Queued, or handed over before"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "properties": {
+                    "jsonapi": {
+                      "properties": {
+                        "version": {
+                          "const": "1.1"
+                        }
+                      },
+                      "type": "object",
+                      "required": [
+                        "version"
+                      ]
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "examples": [
+                              "422"
+                            ]
+                          },
+                          "detail": {
+                            "type": "string",
+                            "examples": [
+                              "This value should not be blank."
+                            ]
+                          },
+                          "source": {
+                            "properties": {
+                              "pointer": {
+                                "type": "string",
+                                "examples": [
+                                  "/tracks/0/key"
+                                ]
+                              },
+                              "header": {
+                                "type": "string",
+                                "examples": [
+                                  "Content-Type"
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "detail"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "jsonapi",
+                    "errors"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "properties": {
+                    "jsonapi": {
+                      "properties": {
+                        "version": {
+                          "const": "1.1"
+                        }
+                      },
+                      "type": "object",
+                      "required": [
+                        "version"
+                      ]
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "examples": [
+                              "422"
+                            ]
+                          },
+                          "detail": {
+                            "type": "string",
+                            "examples": [
+                              "This value should not be blank."
+                            ]
+                          },
+                          "source": {
+                            "properties": {
+                              "pointer": {
+                                "type": "string",
+                                "examples": [
+                                  "/tracks/0/key"
+                                ]
+                              },
+                              "header": {
+                                "type": "string",
+                                "examples": [
+                                  "Content-Type"
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "detail"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "jsonapi",
+                    "errors"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "properties": {
+                    "jsonapi": {
+                      "properties": {
+                        "version": {
+                          "const": "1.1"
+                        }
+                      },
+                      "type": "object",
+                      "required": [
+                        "version"
+                      ]
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "examples": [
+                              "422"
+                            ]
+                          },
+                          "detail": {
+                            "type": "string",
+                            "examples": [
+                              "This value should not be blank."
+                            ]
+                          },
+                          "source": {
+                            "properties": {
+                              "pointer": {
+                                "type": "string",
+                                "examples": [
+                                  "/tracks/0/key"
+                                ]
+                              },
+                              "header": {
+                                "type": "string",
+                                "examples": [
+                                  "Content-Type"
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "detail"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "jsonapi",
+                    "errors"
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "properties": {
+                    "jsonapi": {
+                      "properties": {
+                        "version": {
+                          "const": "1.1"
+                        }
+                      },
+                      "type": "object",
+                      "required": [
+                        "version"
+                      ]
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "examples": [
+                              "422"
+                            ]
+                          },
+                          "detail": {
+                            "type": "string",
+                            "examples": [
+                              "This value should not be blank."
+                            ]
+                          },
+                          "source": {
+                            "properties": {
+                              "pointer": {
+                                "type": "string",
+                                "examples": [
+                                  "/tracks/0/key"
+                                ]
+                              },
+                              "header": {
+                                "type": "string",
+                                "examples": [
+                                  "Content-Type"
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "detail"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "jsonapi",
+                    "errors"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "properties": {
+                    "jsonapi": {
+                      "properties": {
+                        "version": {
+                          "const": "1.1"
+                        }
+                      },
+                      "type": "object",
+                      "required": [
+                        "version"
+                      ]
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "examples": [
+                              "422"
+                            ]
+                          },
+                          "detail": {
+                            "type": "string",
+                            "examples": [
+                              "This value should not be blank."
+                            ]
+                          },
+                          "source": {
+                            "properties": {
+                              "pointer": {
+                                "type": "string",
+                                "examples": [
+                                  "/tracks/0/key"
+                                ]
+                              },
+                              "header": {
+                                "type": "string",
+                                "examples": [
+                                  "Content-Type"
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "detail"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "jsonapi",
+                    "errors"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "properties": {
+                    "jsonapi": {
+                      "properties": {
+                        "version": {
+                          "const": "1.1"
+                        }
+                      },
+                      "type": "object",
+                      "required": [
+                        "version"
+                      ]
+                    },
+                    "errors": {
+                      "items": {
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "examples": [
+                              "422"
+                            ]
+                          },
+                          "detail": {
+                            "type": "string",
+                            "examples": [
+                              "This value should not be blank."
+                            ]
+                          },
+                          "source": {
+                            "properties": {
+                              "pointer": {
+                                "type": "string",
+                                "examples": [
+                                  "/tracks/0/key"
+                                ]
+                              },
+                              "header": {
+                                "type": "string",
+                                "examples": [
+                                  "Content-Type"
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "detail"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "jsonapi",
+                    "errors"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RecordingsToken": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "Language": {
+        "type": "string",
+        "enum": [
+          "en",
+          "de",
+          "uk"
+        ],
+        "title": "Language"
+      },
+      "PositiveUserId": {
+        "type": "integer",
+        "maximum": 9.223372036854776e+18,
+        "exclusiveMinimum": 0.0
+      },
+      "RecordingBody": {
+        "properties": {
+          "meeting_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "workspace_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Language"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackBody"
+            },
+            "type": "array",
+            "title": "Tracks"
+          },
+          "lost_user_ids": {
+            "items": {
+              "$ref": "#/components/schemas/PositiveUserId"
+            },
+            "type": "array",
+            "title": "Lost User Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meeting_id",
+          "workspace_id",
+          "tracks",
+          "lost_user_ids"
+        ],
+        "title": "RecordingBody",
+        "description": "The recording of a meeting as Meet hands it over; fields Transcript does not know are\nignored, as the monolith ignores them."
+      },
+      "TrackBody": {
+        "properties": {
+          "user_id": {
+            "$ref": "#/components/schemas/PositiveUserId"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Key"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "key",
+          "started_at"
+        ],
+        "title": "TrackBody"
+      }
+    },
+    "securitySchemes": {
+      "RecordingsToken": {
+        "type": "http",
+        "description": "The token Meet and Transcript share, `RECORDINGS_TOKEN`.",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

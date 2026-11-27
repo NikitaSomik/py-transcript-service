@@ -15,6 +15,7 @@ import pytest
 from psycopg import sql
 
 from transcript.logs import json_log_handler
+from transcript.postgres.migrate import apply_migrations, packaged_migrations
 
 
 @pytest.fixture
@@ -49,6 +50,12 @@ def empty_database(database_url: str) -> Iterator[str]:
     finally:
         with psycopg.connect(database_url, autocommit=True) as admin:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+@pytest.fixture
+def migrated_database(empty_database: str) -> str:
+    apply_migrations(empty_database, packaged_migrations())
+    return empty_database
 
 
 @pytest.fixture

@@ -14,11 +14,13 @@ from transcript.config import (
     database_url,
     worker_config,
 )
+from transcript.domain.take_recording import TakeRecording
 from transcript.http.app import create_app
 from transcript.logs import json_log_handler
 from transcript.metrics import new_registry
 from transcript.postgres.database import PostgreSQL, new_pool
 from transcript.postgres.migrate import apply_migrations, packaged_migrations
+from transcript.postgres.transcriptions import PostgreSQLTranscriptions
 from transcript.s3.endpoint import S3Endpoint
 from transcript.worker import run_worker_until_signalled
 
@@ -28,6 +30,8 @@ logger = logging.getLogger(__name__)
 # nothing must not hold the answer past it.
 READY_WITHIN_SECONDS = 2.0
 S3_ANSWERS_WITHIN_SECONDS = 2.0
+# A hand-over that PostgreSQL holds longer is answered 503; Meet hands it over again later.
+POSTGRESQL_ANSWERS_WITHIN_SECONDS = 2.0
 
 COMMANDS = "api, worker or migrate"
 
@@ -70,6 +74,10 @@ async def _serve_api(config: ApiConfig) -> None:
             dependencies=[PostgreSQL(pool), S3Endpoint(config.s3_url, s3_client)],
             registry=new_registry(),
             ready_within=READY_WITHIN_SECONDS,
+            take_recording=TakeRecording(
+                PostgreSQLTranscriptions(pool, answers_within=POSTGRESQL_ANSWERS_WITHIN_SECONDS)
+            ),
+            recordings_token=config.recordings_token,
         )
         server = uvicorn.Server(
             uvicorn.Config(
