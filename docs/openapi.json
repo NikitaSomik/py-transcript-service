@@ -506,10 +506,26 @@
       },
       "PositiveUserId": {
         "type": "integer",
-        "maximum": 9.223372036854776e+18,
-        "exclusiveMinimum": 0.0
+        "exclusiveMinimum": 0.0,
+        "format": "int64"
       },
       "RecordingBody": {
+        "anyOf": [
+          {
+            "properties": {
+              "tracks": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "properties": {
+              "lost_user_ids": {
+                "minItems": 1
+              }
+            }
+          }
+        ],
         "properties": {
           "meeting_id": {
             "$ref": "#/components/schemas/Id"
@@ -560,6 +576,7 @@
           "key": {
             "type": "string",
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Key"
           },
           "started_at": {

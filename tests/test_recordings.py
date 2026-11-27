@@ -237,12 +237,13 @@ async def test_a_hand_over_while_another_of_its_meeting_commits_changes_nothing(
         await psycopg.AsyncConnection.connect(migrated_database) as holder,
     ):
         await hold_the_meeting(holder, meeting_id)
-        second = asyncio.create_task(
-            client.post(PATH, json=a_recording(meeting_id), headers=from_meet(transcript))
-        )
-        await a_hand_over_waiting_on_a_lock(migrated_database)
-        await holder.commit()
-        response = await second
+        async with asyncio.TaskGroup() as requests:
+            second = requests.create_task(
+                client.post(PATH, json=a_recording(meeting_id), headers=from_meet(transcript))
+            )
+            await a_hand_over_waiting_on_a_lock(migrated_database)
+            await holder.commit()
+        response = second.result()
 
     assert response.status_code == HTTPStatus.ACCEPTED
     held = stored(migrated_database)
@@ -260,12 +261,13 @@ async def test_a_hand_over_while_another_of_its_meeting_rolls_back_stores_its_ow
         await psycopg.AsyncConnection.connect(migrated_database) as holder,
     ):
         await hold_the_meeting(holder, meeting_id)
-        second = asyncio.create_task(
-            client.post(PATH, json=a_recording(meeting_id), headers=from_meet(transcript))
-        )
-        await a_hand_over_waiting_on_a_lock(migrated_database)
-        await holder.rollback()
-        response = await second
+        async with asyncio.TaskGroup() as requests:
+            second = requests.create_task(
+                client.post(PATH, json=a_recording(meeting_id), headers=from_meet(transcript))
+            )
+            await a_hand_over_waiting_on_a_lock(migrated_database)
+            await holder.rollback()
+        response = second.result()
 
     assert response.status_code == HTTPStatus.ACCEPTED
     held = stored(migrated_database)
@@ -499,6 +501,7 @@ NOT_A_DATETIME = "This value is not a valid datetime."
 NOT_A_CHOICE = "The value you selected is not a valid choice."
 NOT_AN_ARRAY = "This value should be of type array."
 NOT_AN_OBJECT = "This value should be of type object."
+NOT_VALID = "This value is not valid."
 
 VALID = a_recording(uuid.uuid4())
 
@@ -583,6 +586,12 @@ VALID = a_recording(uuid.uuid4())
         ),
         pytest.param(
             changed(VALID, "tracks", 0, "key", to=7), "/tracks/0/key", NOT_A_STRING, id="int key"
+        ),
+        pytest.param(
+            changed(VALID, "tracks", 0, "key", to="recordings/a\u0000b.ogg"),
+            "/tracks/0/key",
+            NOT_VALID,
+            id="key with a nul character",
         ),
         pytest.param(
             without(VALID, "tracks", 0, "started_at"),
@@ -807,12 +816,13 @@ async def test_a_hand_over_whose_connection_postgresql_ends_is_answered_503_and_
         await psycopg.AsyncConnection.connect(migrated_database) as holder,
     ):
         await hold_the_meeting(holder, meeting_id)
-        hand_over = asyncio.create_task(
-            client.post(PATH, json=a_recording(meeting_id), headers=from_meet(transcript))
-        )
-        pid = await a_hand_over_waiting_on_a_lock(migrated_database)
-        await holder.execute("SELECT pg_terminate_backend(%s)", (pid,))
-        response = await hand_over
+        async with asyncio.TaskGroup() as requests:
+            hand_over = requests.create_task(
+                client.post(PATH, json=a_recording(meeting_id), headers=from_meet(transcript))
+            )
+            pid = await a_hand_over_waiting_on_a_lock(migrated_database)
+            await holder.execute("SELECT pg_terminate_backend(%s)", (pid,))
+        response = hand_over.result()
 
     assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
     [refused] = logged(logs, "transcript.http.jsonapi")

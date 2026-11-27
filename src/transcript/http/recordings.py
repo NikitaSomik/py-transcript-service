@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import AwareDatetime, BeforeValidator, Field, Strict
+from pydantic import AfterValidator, AwareDatetime, BeforeValidator, ConfigDict, Field, Strict
 from pydantic_core import PydanticCustomError
 
 from transcript.domain.recording import Language, Recording, Track, UserId
@@ -52,13 +52,29 @@ def _an_iso_8601_timestamp(value: object) -> object:
 
 
 type Id = Annotated[UUID, BeforeValidator(_a_canonical_uuid)]
-type PositiveUserId = Annotated[UserId, Strict(), Field(gt=0, le=HIGHEST_USER_ID)]
+
+
+def _within_a_bigint(value: int) -> int:
+    """The top is checked here, not with `le`: FastAPI writes a schema's bounds as floats,
+    and 2^63-1 as a float is 2^63."""
+    if value > HIGHEST_USER_ID:
+        raise PydanticCustomError("less_than_equal", "Input should fit in 64 bits")
+    return value
+
+
+type PositiveUserId = Annotated[
+    UserId,
+    Strict(),
+    Field(gt=0, json_schema_extra={"format": "int64"}),
+    AfterValidator(_within_a_bigint),
+]
 
 
 @dataclass(frozen=True, kw_only=True)
 class TrackBody:
     user_id: PositiveUserId
-    key: Annotated[str, Field(min_length=1)]
+    # PostgreSQL's text holds no NUL character.
+    key: Annotated[str, Field(min_length=1, pattern=r"^[^\x00]*$")]
     started_at: Annotated[AwareDatetime, BeforeValidator(_an_iso_8601_timestamp)]
 
 
@@ -66,6 +82,15 @@ class TrackBody:
 class RecordingBody:
     """The recording of a meeting as Meet hands it over; fields Transcript does not know are
     ignored, as the monolith ignores them."""
+
+    __pydantic_config__ = ConfigDict(
+        json_schema_extra={
+            "anyOf": [
+                {"properties": {"tracks": {"minItems": 1}}},
+                {"properties": {"lost_user_ids": {"minItems": 1}}},
+            ]
+        }
+    )
 
     meeting_id: Id
     workspace_id: Id

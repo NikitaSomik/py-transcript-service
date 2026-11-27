@@ -46,7 +46,8 @@ and the recording as plain JSON: the meeting's and the workspace's ids, the lang
 (`en`, `de`, `uk` or `null`), the tracks, each with the participant's user id, the file's
 key in the S3 storage and when it started, and the ids of the users whose track was lost.
 The first hand-over of a meeting queues its transcription and is answered `202`; the same
-meeting again, with any body, is answered `202` and changes nothing, two at once included.
+meeting again, with any valid recording, is answered `202` and changes nothing, two at once
+included.
 A recording with no track left is a transcription `failed` at once. nginx does not route
 `/internal`.
 
