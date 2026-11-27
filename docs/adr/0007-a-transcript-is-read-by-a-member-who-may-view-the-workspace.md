@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #PR
+- Implemented in: #5
 
 ## Context
 
