@@ -1,8 +1,8 @@
 # 0010. Migrations are SQL files applied in order by Transcript's own command
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #PR
+- Date: 2026-11-26
+- Implemented in: #2
 
 ## Context
 

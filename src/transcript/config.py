@@ -31,6 +31,7 @@ class ApiConfig:
     listen: ListenAddress
     database_url: str = field(repr=False)
     s3_url: str
+    recordings_token: str = field(repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,11 +44,13 @@ def api_config(environ: Mapping[str, str]) -> ApiConfig:
     listen = env.value("LISTEN_ADDR")
     database = env.value("DATABASE_URL")
     s3 = env.value("S3_URL")
+    recordings_token = env.value("RECORDINGS_TOKEN")
     env.refuse_missing()
     return ApiConfig(
         listen=_listen_address("LISTEN_ADDR", listen),
         database_url=_postgresql_url("DATABASE_URL", database),
         s3_url=_s3_url("S3_URL", s3),
+        recordings_token=recordings_token,
     )
 
 

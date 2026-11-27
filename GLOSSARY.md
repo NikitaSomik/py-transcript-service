@@ -27,6 +27,16 @@ One participant's audio in a recording, from when their microphone joined the me
 to when they left; a participant who joins again has a second track.
 _Avoid_: channel, stream, file (for the track itself)
 
+**Lost track**:
+A track whose recording failed in LiveKit, so no file of it is left; the recording names
+only its user, and nothing of it is transcribed.
+_Avoid_: missing track, failed track
+
+**Hand-over**:
+Meet giving Transcript a meeting's recording, once the meeting has ended; the first one
+queues the transcription, and the same meeting again changes nothing.
+_Avoid_: upload, submission, import
+
 **Phrase**:
 A stretch of speech from one track, with the participant who said it, its start and its
 end in the meeting's time, and its text.

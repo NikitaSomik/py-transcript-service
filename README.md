@@ -19,7 +19,7 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | Question | Answer | Record |
 |---|---|---|
 | How is the code checked? | ruff, `mypy --strict`, a test that keeps the domain free of I/O, pytest and pip-audit, run on the host through uv, the same in `make verify` and CI | [0001](docs/adr/0001-the-code-is-checked-by-ruff-mypy-and-an-architecture-test-through-uv.md) |
-| Where does the audio come from? | From meetings only: Meet hands a recording over on an internal endpoint once the meeting has ended | [0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md) |
+| Where does the audio come from? | From meetings only: Meet hands a recording over on `POST /internal/v1/recordings` with a token both hold, once the meeting has ended; the same meeting again changes nothing | [0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md) |
 | What is a transcript? | One per meeting; each participant's track recognized on its own, phrases named by who said them, with no way to delete one in v1: a request to delete is carried out by hand | [0003](docs/adr/0003-a-transcript-belongs-to-its-meeting.md) |
 | What recognizes speech? | faster-whisper, locally, behind `SpeechRecognizer`; the model's size chosen by a measurement | [0004](docs/adr/0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) |
 | How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease and three tries | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
@@ -34,10 +34,39 @@ The words are in the [glossary](GLOSSARY.md).
 
 ## What is here now
 
-The service's skeleton: the API and the worker as two commands of one image, PostgreSQL
-with its migrations, and the S3 storage. The API answers `/health`, `/ready` and
-`/metrics`; the worker serves its own `/metrics` and claims nothing yet. Every log line is
-JSON on standard output, with the request's `X-Request-Id`.
+The API and the worker as two commands of one image, PostgreSQL with its migrations, and
+the S3 storage. The API answers `/health`, `/ready` and `/metrics`, and takes the
+recordings Meet hands over; the worker serves its own `/metrics` and claims nothing yet.
+Every log line is JSON on standard output, with the request's `X-Request-Id`.
+
+### Taking a recording
+
+Meet sends `POST /internal/v1/recordings` with `Authorization: Bearer <RECORDINGS_TOKEN>`
+and the recording as plain JSON: the meeting's and the workspace's ids, the language
+(`en`, `de`, `uk` or `null`), the tracks, each with the participant's user id, the file's
+key in the S3 storage and when it started, and the ids of the users whose track was lost.
+The first hand-over of a meeting queues its transcription and is answered `202`; the same
+meeting again, with any valid recording, is answered `202` and changes nothing, two at once
+included.
+A recording with no track left is a transcription `failed` at once. nginx does not route
+`/internal`.
+
+The endpoint is described in [docs/openapi.json](docs/openapi.json), generated from the
+code with `uv run python -m tests.openapi`; a test fails while the file is stale. It
+refuses the way the monolith does, with a JSON:API error document:
+
+| Status | When |
+|---|---|
+| `400` | The body is not a JSON object |
+| `401` | No token, or not the one Transcript holds |
+| `413` | The body is over 1 MiB |
+| `415` | The body is not sent as `application/json` |
+| `422` | A value is missing or malformed, each pointed at by `source.pointer`; or the recording has neither a track nor a lost user |
+| `503` | PostgreSQL does not answer within two seconds; Meet hands the recording over again on its next round |
+
+The body is read before the token is looked at, as FastAPI reads it before the checks of
+an endpoint: a body over 1 MiB or not JSON is `413` or `400` with or without the token.
+Its values are checked after the token.
 
 ## Running it
 
@@ -56,12 +85,17 @@ The image has one entrypoint, `transcript`, with a command:
 
 | Command | Does | Variables |
 |---|---|---|
-| `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials) |
+| `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials), `RECORDINGS_TOKEN` (the token Meet presents, a secret) |
 | `transcript worker` | Runs the worker and serves its `/metrics` | `METRICS_LISTEN_ADDR` (`host:port`) |
 | `transcript migrate` | Applies the SQL files of `src/transcript/postgres/migrations/` the database lacks, in order | `DATABASE_URL` |
 
 Every variable is required; a missing or malformed one stops the process with its name.
-Secrets go to `.env.local`, which compose reads and git ignores.
+Secrets go to `.env.local`, which compose reads and git ignores. Before the first
+`make up`, give Transcript the token Meet will present, the same value Meet holds:
+
+```sh
+echo "RECORDINGS_TOKEN=$(openssl rand -hex 32)" >> .env.local
+```
 
 ## How a change is built
 
