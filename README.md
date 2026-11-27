@@ -25,7 +25,7 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease and three tries | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
 | Where is the audio kept? | In storage reached through the S3 API only; RustFS in development; `/ready` checks it with an anonymous request | [0011](docs/adr/0011-recordings-are-kept-in-s3-storage-run-by-rustfs-in-development.md) |
 | What happens to the audio? | Read through `AudioStore`, deleted once the transcription is final; a deletion that fails is done later by the worker | [0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) |
-| Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith; `404` out of reach, `503` when the monolith is down; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md) |
+| Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith with Transcript's own token; the access token verified with the monolith's public key, RS256 only; `404` out of reach, `503` when the monolith is down; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md) |
 | What serves the API? | FastAPI on uvicorn, with the monolith's JSON:API responses | [0008](docs/adr/0008-the-http-api-is-served-by-fastapi.md) |
 | How is it watched? | `/metrics` pulled by Prometheus from the API and the worker, JSON logs on standard output, `/health` and `/ready` | [0009](docs/adr/0009-transcript-exposes-prometheus-metrics-and-json-logs.md) |
 | How does the schema change? | SQL files shipped in the package, applied in order by `transcript migrate`, forward only | [0010](docs/adr/0010-migrations-are-sql-files-applied-by-transcripts-own-command.md) |
@@ -35,8 +35,10 @@ The words are in the [glossary](GLOSSARY.md).
 ## What is here now
 
 The API and the worker as two commands of one image, PostgreSQL with its migrations, and
-the S3 storage. The API answers `/health`, `/ready` and `/metrics`, and takes the
-recordings Meet hands over; the worker serves its own `/metrics` and claims nothing yet.
+the S3 storage. The API answers `/health`, `/ready` and `/metrics`, takes the recordings
+Meet hands over and gives a meeting's transcript to its readers; the worker serves its own
+`/metrics` and claims nothing yet, so a transcript stays `queued`, or `failed` when no track
+was left.
 Every log line is JSON on standard output, with the request's `X-Request-Id`.
 
 ### Taking a recording
@@ -68,6 +70,34 @@ The body is read before the token is looked at, as FastAPI reads it before the c
 an endpoint: a body over 1 MiB or not JSON is `413` or `400` with or without the token.
 Its values are checked after the token.
 
+### Reading a transcript
+
+The meeting's page sends `GET /api/v1/meetings/{id}/transcript` with the `access_token`
+cookie the monolith set. Transcript verifies the token with the monolith's public key,
+takes only RS256 and needs an expiry and a user id in `sub`, finds the transcript by its
+meeting and asks the monolith's internal meeting-access endpoint, with
+`TRANSCRIPT_SERVICE_TOKEN`, what the user may do in the transcript's workspace. A member
+with `view` gets a JSON:API document:
+
+```json
+{"jsonapi": {"version": "1.1"},
+ "data": {"type": "transcripts", "id": "0194…",
+  "attributes": {"status": "queued", "language": null, "lost_user_ids": [9], "phrases": [],
+   "created_at": "2026-12-01T10:41:10+00:00", "finished_at": null},
+  "relationships": {"meeting": {"data": {"type": "meetings", "id": "0193…"}}},
+  "links": {"self": "/api/v1/meetings/0193…/transcript"}}}
+```
+
+The language, the phrases (each with its user id, start, end and text, in the order they
+started) and `finished_at` come once the transcription is `done`. Times are in UTC, as the
+monolith writes them; a phrase's times keep their milliseconds.
+
+| Status | When |
+|---|---|
+| `401` | No cookie, or a token that is expired, forged, signed with another key or algorithm, or names no user; checked before anything else |
+| `404` | The meeting has no transcript, the user is not a member of its workspace or may not `view` it, or the id is not a meeting's: the same answer for all |
+| `503` | The monolith does not answer within two seconds or answers what Transcript cannot read, or PostgreSQL does not answer within two seconds: never a guess |
+
 ## Running it
 
 Python and its tools come from [uv](https://docs.astral.sh/uv/getting-started/installation/),
@@ -85,17 +115,30 @@ The image has one entrypoint, `transcript`, with a command:
 
 | Command | Does | Variables |
 |---|---|---|
-| `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials), `RECORDINGS_TOKEN` (the token Meet presents, a secret) |
+| `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials), `RECORDINGS_TOKEN` (the token Meet presents, a secret), `ACCESS_TOKEN_PUBLIC_KEY` (the monolith's public key for access tokens, the key itself in PEM, not a path), `MONOLITH_URL` (where its internal endpoints answer, `http://…`, no credentials), `TRANSCRIPT_SERVICE_TOKEN` (what Transcript presents there, a secret the monolith holds under the same name) |
 | `transcript worker` | Runs the worker and serves its `/metrics` | `METRICS_LISTEN_ADDR` (`host:port`) |
 | `transcript migrate` | Applies the SQL files of `src/transcript/postgres/migrations/` the database lacks, in order | `DATABASE_URL` |
 
 Every variable is required; a missing or malformed one stops the process with its name.
 Secrets go to `.env.local`, which compose reads and git ignores. Before the first
-`make up`, give Transcript the token Meet will present, the same value Meet holds:
+`make up`, give Transcript the token Meet will present, the same value Meet holds, and
+what it needs of the monolith, from
+[symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app) checked out beside
+this repository:
 
 ```sh
-echo "RECORDINGS_TOKEN=$(openssl rand -hex 32)" >> .env.local
+{
+  echo "RECORDINGS_TOKEN=$(openssl rand -hex 32)"
+  echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../symfony-todo-app/config/jwt/public.pem)\""
+  echo "TRANSCRIPT_SERVICE_TOKEN=$(grep '^TRANSCRIPT_SERVICE_TOKEN=' ../symfony-todo-app/.env.local | cut -d= -f2-)"
+  echo "MONOLITH_URL=http://nginx:8080"
+} >> .env.local
 ```
+
+`MONOLITH_URL` is the port of the monolith's nginx that answers its internal endpoints;
+while Transcript is not on the monolith's network, a read of a transcript is answered
+`503`. Without these variables the database and RustFS still run, which is all the tests
+need, and the API keeps restarting with a log line that names the missing ones.
 
 ## How a change is built
 

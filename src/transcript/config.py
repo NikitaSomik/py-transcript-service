@@ -4,6 +4,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
 HIGHEST_PORT = 65535
 
 
@@ -32,6 +35,9 @@ class ApiConfig:
     database_url: str = field(repr=False)
     s3_url: str
     recordings_token: str = field(repr=False)
+    access_token_public_key: RSAPublicKey
+    monolith_url: str
+    transcript_service_token: str = field(repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,12 +51,18 @@ def api_config(environ: Mapping[str, str]) -> ApiConfig:
     database = env.value("DATABASE_URL")
     s3 = env.value("S3_URL")
     recordings_token = env.value("RECORDINGS_TOKEN")
+    public_key = env.value("ACCESS_TOKEN_PUBLIC_KEY")
+    monolith = env.value("MONOLITH_URL")
+    transcript_service_token = env.value("TRANSCRIPT_SERVICE_TOKEN")
     env.refuse_missing()
     return ApiConfig(
         listen=_listen_address("LISTEN_ADDR", listen),
         database_url=_postgresql_url("DATABASE_URL", database),
-        s3_url=_s3_url("S3_URL", s3),
+        s3_url=_http_url("S3_URL", s3, such_as="http://rustfs:9000"),
         recordings_token=recordings_token,
+        access_token_public_key=_rsa_public_key("ACCESS_TOKEN_PUBLIC_KEY", public_key),
+        monolith_url=_http_url("MONOLITH_URL", monolith, such_as="http://nginx"),
+        transcript_service_token=transcript_service_token,
     )
 
 
@@ -102,8 +114,8 @@ def _postgresql_url(name: str, text: str) -> str:
     return text
 
 
-def _s3_url(name: str, text: str) -> str:
-    must_be = "an http or https URL with a host and no credentials, such as http://rustfs:9000"
+def _http_url(name: str, text: str, *, such_as: str) -> str:
+    must_be = f"an http or https URL with a host and no credentials, such as {such_as}"
     try:
         url = urlsplit(text)
         host = url.hostname
@@ -115,3 +127,18 @@ def _s3_url(name: str, text: str) -> str:
     if port == 0:
         raise MalformedVariableError(name, must_be=must_be)
     return text
+
+
+def _rsa_public_key(name: str, text: str) -> RSAPublicKey:
+    in_pem = 'the key itself in PEM, beginning with "-----BEGIN PUBLIC KEY-----", not a path to it'
+    if not text.lstrip().startswith("-----BEGIN PUBLIC KEY-----"):
+        raise MalformedVariableError(name, must_be=in_pem)
+    try:
+        key = load_pem_public_key(text.encode())
+    except ValueError as malformed:
+        raise MalformedVariableError(name, must_be=in_pem) from malformed
+    if not isinstance(key, RSAPublicKey):
+        raise MalformedVariableError(
+            name, must_be="an RSA key: access tokens are signed with RS256"
+        )
+    return key

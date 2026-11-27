@@ -11,12 +11,18 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from transcript.domain.access import AccessUnknownError
+from transcript.domain.read_transcript import TranscriptNotFoundError, TranscriptsUnavailableError
 from transcript.domain.recording import EmptyRecordingError
 from transcript.domain.take_recording import TranscriptionsUnavailableError
 
 logger = logging.getLogger(__name__)
 
 JSON_API_MEDIA_TYPE = "application/vnd.api+json"
+
+
+class JsonApiResponse(JSONResponse):
+    media_type = JSON_API_MEDIA_TYPE
 
 
 class ErrorSource(TypedDict, total=False):
@@ -80,6 +86,9 @@ def answer_refusals_as_json_api(app: FastAPI) -> None:
     app.exception_handler(TranscriptionsUnavailableError)(
         _refuse_while_transcriptions_are_unavailable
     )
+    app.exception_handler(TranscriptNotFoundError)(_refuse_a_transcript_out_of_reach)
+    app.exception_handler(AccessUnknownError)(_refuse_while_the_access_is_unknown)
+    app.exception_handler(TranscriptsUnavailableError)(_refuse_while_transcripts_are_unavailable)
     app.exception_handler(Exception)(_refuse_with_a_server_error)
 
 
@@ -191,6 +200,41 @@ async def _refuse_while_transcriptions_are_unavailable(
 ) -> JSONResponse:
     logger.warning(
         "refused: PostgreSQL did not store the transcription",
+        extra={
+            "meeting_id": error.meeting_id,
+            "duration_ms": round(error.waited_seconds * 1000, 3),
+            "error": error.cause,
+        },
+    )
+    return _refusal(HTTPStatus.SERVICE_UNAVAILABLE)
+
+
+async def _refuse_a_transcript_out_of_reach(
+    _: Request, _error: TranscriptNotFoundError
+) -> JSONResponse:
+    return _refusal(HTTPStatus.NOT_FOUND)
+
+
+async def _refuse_while_the_access_is_unknown(
+    _: Request, error: AccessUnknownError
+) -> JSONResponse:
+    logger.warning(
+        "refused: the monolith did not say what the member may do",
+        extra={
+            "workspace_id": error.workspace_id,
+            "user_id": error.user_id,
+            "duration_ms": round(error.waited_seconds * 1000, 3),
+            "error": error.cause,
+        },
+    )
+    return _refusal(HTTPStatus.SERVICE_UNAVAILABLE)
+
+
+async def _refuse_while_transcripts_are_unavailable(
+    _: Request, error: TranscriptsUnavailableError
+) -> JSONResponse:
+    logger.warning(
+        "refused: PostgreSQL did not answer for the transcript",
         extra={
             "meeting_id": error.meeting_id,
             "duration_ms": round(error.waited_seconds * 1000, 3),

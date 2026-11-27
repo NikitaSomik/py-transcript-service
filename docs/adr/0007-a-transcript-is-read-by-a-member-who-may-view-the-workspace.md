@@ -1,6 +1,6 @@
 # 0007. A transcript is read by whoever may `view` its workspace, asked of the monolith, and is read when its page loads
 
-- Status: proposed
+- Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
 - Implemented in: #PR
 
@@ -20,7 +20,8 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
   handed the recording over, the meeting has no transcript yet and the answer is `404`; the
   page knows from Meet that the meeting was recorded and has ended.
 - **The access token is verified with the monolith's public key**, as in Meet; Transcript
-  never holds the private key.
+  never holds the private key. PyJWT checks it, with RS256 as the only algorithm it takes,
+  an expiry and a user id in `sub` required.
 - **Every member of the workspace may read its transcripts**: Transcript asks the
   monolith's meeting-access endpoint with its own service token (monolith 0040) and needs
   `view`. A meeting without a transcript, a workspace the user is not a member of and a
@@ -40,6 +41,9 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
   Each is more to build and run for a wait of minutes after a meeting.
 - **A notification through the monolith's Notification module.** The services share no
   event bus yet; it is a feature of its own.
+- **The token parsed by hand with `cryptography` alone.** One dependency fewer, but some
+  fifty lines of our own code that decide who is signed in, where a library with an
+  allow-list of algorithms has been checked by many.
 - **Transcripts under a path of their own, `/api/v1/transcripts/{meetingId}`.** One prefix
   per service in nginx, but the transcript would be addressed apart from the meeting it
   belongs to.
@@ -47,6 +51,10 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
 ## Consequences
 
 - Reading a transcript costs one call to the monolith, like reading a meeting in Meet.
+- The transcript is found before the monolith is asked, since its workspace names whom
+  to ask: while the monolith is down, a meeting with a transcript answers `503` and one
+  without answers `404`, and the two take different times. Meet reads a meeting the same
+  way; what leaks is that a meeting id has a transcript, not what it says.
 - A reader who stays on the page sees `processing` until they reload it.
 - Revisit the push when readers say they miss that a transcript is ready, or when a second
   service consumes Transcript's facts.

@@ -1,5 +1,8 @@
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
+from tests.running import monoliths_signing_key
 from transcript.config import (
     ApiConfig,
     ListenAddress,
@@ -11,12 +14,25 @@ from transcript.config import (
     worker_config,
 )
 
+MONOLITHS_PUBLIC_KEY = monoliths_signing_key().public_key()
 API_ENVIRONMENT = {
     "LISTEN_ADDR": "127.0.0.1:8080",
     "DATABASE_URL": "postgresql://transcript:s3cret@db:5432/transcript",
     "S3_URL": "http://rustfs:9000",
     "RECORDINGS_TOKEN": "s3cret-shared-with-meet",
+    "ACCESS_TOKEN_PUBLIC_KEY": MONOLITHS_PUBLIC_KEY.public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode(),
+    "MONOLITH_URL": "http://nginx",
+    "TRANSCRIPT_SERVICE_TOKEN": "s3cret-shared-with-the-monolith",
 }
+A_PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----\ns3cret\n-----END PRIVATE KEY-----\n"
+AN_EC_PUBLIC_KEY = (
+    ec.generate_private_key(ec.SECP256R1())
+    .public_key()
+    .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    .decode()
+)
 
 
 def test_the_api_reads_every_variable_it_needs() -> None:
@@ -25,6 +41,9 @@ def test_the_api_reads_every_variable_it_needs() -> None:
         database_url="postgresql://transcript:s3cret@db:5432/transcript",
         s3_url="http://rustfs:9000",
         recordings_token=API_ENVIRONMENT["RECORDINGS_TOKEN"],
+        access_token_public_key=MONOLITHS_PUBLIC_KEY,
+        monolith_url="http://nginx",
+        transcript_service_token=API_ENVIRONMENT["TRANSCRIPT_SERVICE_TOKEN"],
     )
 
 
@@ -56,7 +75,8 @@ def test_the_api_names_every_missing_variable_at_once() -> None:
 
     assert str(refused.value) == (
         "missing required environment variables:"
-        " LISTEN_ADDR, DATABASE_URL, S3_URL, RECORDINGS_TOKEN"
+        " LISTEN_ADDR, DATABASE_URL, S3_URL, RECORDINGS_TOKEN, ACCESS_TOKEN_PUBLIC_KEY,"
+        " MONOLITH_URL, TRANSCRIPT_SERVICE_TOKEN"
     )
 
 
@@ -78,6 +98,18 @@ def test_the_api_names_every_missing_variable_at_once() -> None:
         pytest.param("LISTEN_ADDR", "127.0.0.1:http", id="a listen port that is not a number"),
         pytest.param("LISTEN_ADDR", "127.0.0.1:0", id="listen port zero"),
         pytest.param("LISTEN_ADDR", "127.0.0.1:65536", id="a listen port too high"),
+        pytest.param("ACCESS_TOKEN_PUBLIC_KEY", "/run/secrets/s3cret.pem", id="a path to a key"),
+        pytest.param("ACCESS_TOKEN_PUBLIC_KEY", A_PRIVATE_KEY, id="a private key"),
+        pytest.param(
+            "ACCESS_TOKEN_PUBLIC_KEY",
+            "-----BEGIN PUBLIC KEY-----\ns3cret\n-----END PUBLIC KEY-----\n",
+            id="not a key",
+        ),
+        pytest.param("ACCESS_TOKEN_PUBLIC_KEY", AN_EC_PUBLIC_KEY, id="not an rsa key"),
+        pytest.param("MONOLITH_URL", "ftp://transcript:s3cret@nginx", id="monolith not http"),
+        pytest.param("MONOLITH_URL", "http://", id="monolith without a host"),
+        pytest.param("MONOLITH_URL", "http://transcript:s3cret@nginx", id="monolith credentials"),
+        pytest.param("MONOLITH_URL", "nginx:80", id="monolith without a scheme"),
     ],
 )
 def test_a_malformed_variable_is_named_and_its_value_is_not_shown(name: str, value: str) -> None:

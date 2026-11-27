@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 import httpx
 import uvicorn
 
+from transcript.accesstoken.verifier import AccessTokenVerifier
 from transcript.config import (
     ApiConfig,
     ConfigurationError,
@@ -14,13 +15,18 @@ from transcript.config import (
     database_url,
     worker_config,
 )
+from transcript.domain.read_transcript import ReadTranscript
 from transcript.domain.take_recording import TakeRecording
 from transcript.http.app import create_app
+from transcript.http.recordings import recordings_router
+from transcript.http.transcripts import transcripts_router
 from transcript.logs import json_log_handler
 from transcript.metrics import new_registry
+from transcript.monolith.access import MonolithAccess
 from transcript.postgres.database import PostgreSQL, new_pool
 from transcript.postgres.migrate import apply_migrations, packaged_migrations
 from transcript.postgres.transcriptions import PostgreSQLTranscriptions
+from transcript.postgres.transcripts import PostgreSQLTranscripts
 from transcript.s3.endpoint import S3Endpoint
 from transcript.worker import run_worker_until_signalled
 
@@ -32,6 +38,8 @@ READY_WITHIN_SECONDS = 2.0
 S3_ANSWERS_WITHIN_SECONDS = 2.0
 # A hand-over that PostgreSQL holds longer is answered 503; Meet hands it over again later.
 POSTGRESQL_ANSWERS_WITHIN_SECONDS = 2.0
+# A reader waits on the monolith; past this the read is answered 503, never guessed.
+MONOLITH_ANSWERS_WITHIN_SECONDS = 2.0
 
 COMMANDS = "api, worker or migrate"
 
@@ -69,15 +77,36 @@ async def _serve_api(config: ApiConfig) -> None:
     async with (
         new_pool(config.database_url) as pool,
         httpx.AsyncClient(timeout=S3_ANSWERS_WITHIN_SECONDS, trust_env=False) as s3_client,
+        httpx.AsyncClient(trust_env=False) as monolith_client,
     ):
         app = create_app(
             dependencies=[PostgreSQL(pool), S3Endpoint(config.s3_url, s3_client)],
             registry=new_registry(),
             ready_within=READY_WITHIN_SECONDS,
-            take_recording=TakeRecording(
-                PostgreSQLTranscriptions(pool, answers_within=POSTGRESQL_ANSWERS_WITHIN_SECONDS)
-            ),
-            recordings_token=config.recordings_token,
+            routers=[
+                recordings_router(
+                    take_recording=TakeRecording(
+                        PostgreSQLTranscriptions(
+                            pool, answers_within=POSTGRESQL_ANSWERS_WITHIN_SECONDS
+                        )
+                    ),
+                    recordings_token=config.recordings_token,
+                ),
+                transcripts_router(
+                    read_transcript=ReadTranscript(
+                        transcripts=PostgreSQLTranscripts(
+                            pool, answers_within=POSTGRESQL_ANSWERS_WITHIN_SECONDS
+                        ),
+                        access=MonolithAccess(
+                            config.monolith_url,
+                            service_token=config.transcript_service_token,
+                            answers_within=MONOLITH_ANSWERS_WITHIN_SECONDS,
+                            client=monolith_client,
+                        ),
+                    ),
+                    access_tokens=AccessTokenVerifier(config.access_token_public_key),
+                ),
+            ],
         )
         server = uvicorn.Server(
             uvicorn.Config(

@@ -4,12 +4,10 @@ import time
 from collections.abc import Sequence
 from http import HTTPStatus
 
-from fastapi import FastAPI, Response
+from fastapi import APIRouter, FastAPI, Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 
-from transcript.domain.take_recording import TakeRecording
 from transcript.http.jsonapi import answer_refusals_as_json_api
-from transcript.http.recordings import recordings_router
 from transcript.http.request_body_limit import RequestBodyLimitMiddleware
 from transcript.http.request_telemetry import RequestTelemetryMiddleware
 from transcript.readiness import Dependency, DependencyUnavailableError
@@ -24,8 +22,7 @@ def create_app(
     dependencies: Sequence[Dependency],
     registry: CollectorRegistry,
     ready_within: float,
-    take_recording: TakeRecording,
-    recordings_token: str,
+    routers: Sequence[APIRouter],
 ) -> FastAPI:
     app = FastAPI(title="Transcript", docs_url=None, redoc_url=None)
     requests = Counter(
@@ -58,9 +55,8 @@ def create_app(
     async def metrics() -> Response:
         return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
-    app.include_router(
-        recordings_router(take_recording=take_recording, recordings_token=recordings_token)
-    )
+    for router in routers:
+        app.include_router(router)
     return app
 
 
