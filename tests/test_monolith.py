@@ -146,6 +146,7 @@ async def test_a_redirect_is_not_followed_and_leaves_the_access_unknown(
         pytest.param(
             b'{"permissions": ["view"], "limits": null}' + b" " * (64 * 1024), id="too large"
         ),
+        pytest.param(b"[" * 10_000 + b"]" * 10_000, id="nested deeper than json can read"),
     ],
 )
 async def test_an_answer_transcript_cannot_read_leaves_the_access_unknown(

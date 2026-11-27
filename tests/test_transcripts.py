@@ -152,6 +152,7 @@ async def test_a_member_with_view_reads_the_transcript_of_a_meeting_queued_for_t
     transcription_id, created_at = transcription_of(migrated_database, meeting_id)
     assert response.status_code == HTTPStatus.OK
     assert response.headers["content-type"] == JSON_API
+    assert response.headers["cache-control"] == "no-store"
     assert response.json() == a_transcript_document(
         transcription_id=transcription_id,
         meeting_id=meeting_id,

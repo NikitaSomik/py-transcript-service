@@ -3,7 +3,7 @@ from http import HTTPStatus
 from typing import Annotated, Literal, TypedDict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from fastapi.security import APIKeyCookie
 from pydantic import Field
 
@@ -108,10 +108,14 @@ def transcripts_router(
             ),
         ],
         user_id: Annotated[UserId, Depends(signed_in_user)],
+        response: Response,
     ) -> TranscriptDocument:
         transcript = await read_transcript.handle(
             user_id=user_id, meeting_id=_a_meeting_id(meeting_id)
         )
+        # What one member may read is not for a cache between them and the next reader:
+        # the cookie that decides it is no signal to a proxy.
+        response.headers["Cache-Control"] = "no-store"
         return _document_of(transcript)
 
     return router

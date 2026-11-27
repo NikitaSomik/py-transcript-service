@@ -94,7 +94,8 @@ def _access_from(body: bytes) -> MemberAccess:
     """Only the permissions are read: the limits of the plan are Meet's concern."""
     try:
         answer: object = json.loads(body)
-    except ValueError as error:
+    # Nesting deeper than the decoder's recursion limit fits well under the size cap.
+    except (ValueError, RecursionError) as error:
         raise _UnreadableAnswerError(f"the answer is not JSON: {error}") from error
     if not isinstance(answer, dict):
         raise _UnreadableAnswerError("the answer is not a JSON object")

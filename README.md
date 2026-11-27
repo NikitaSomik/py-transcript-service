@@ -135,8 +135,10 @@ this repository:
 } >> .env.local
 ```
 
-`MONOLITH_URL` is the port of the monolith's nginx that answers its internal endpoints;
-while Transcript is not on the monolith's network, a read of a transcript is answered
+`MONOLITH_URL` is the port of the monolith's nginx that answers its internal endpoints.
+Plain `http://` is meant only for a network the services share and nobody else reaches,
+as Docker's is, since the service token travels in a header; across hosts, `https://`.
+While Transcript is not on the monolith's network, a read of a transcript is answered
 `503`. Without these variables the database and RustFS still run, which is all the tests
 need, and the API keeps restarting with a log line that names the missing ones.
 
