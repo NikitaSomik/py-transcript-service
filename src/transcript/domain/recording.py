@@ -7,6 +7,9 @@ from uuid import UUID
 UserId = NewType("UserId", int)
 """A user of the monolith, by its id there."""
 
+HIGHEST_USER_ID = 2**63 - 1
+"""The monolith's ids are 64-bit integers, in PHP and in PostgreSQL alike."""
+
 
 class Language(StrEnum):
     ENGLISH = "en"

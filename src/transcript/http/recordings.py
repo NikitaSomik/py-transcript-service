@@ -10,12 +10,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AfterValidator, AwareDatetime, BeforeValidator, ConfigDict, Field, Strict
 from pydantic_core import PydanticCustomError
 
-from transcript.domain.recording import Language, Recording, Track, UserId
+from transcript.domain.recording import HIGHEST_USER_ID, Language, Recording, Track, UserId
 from transcript.domain.take_recording import TakeRecording
 from transcript.http.jsonapi import error_documents
 
 CANONICAL_UUID_LENGTH = 36
-HIGHEST_USER_ID = 2**63 - 1
 
 
 def _a_string(value: object) -> object:

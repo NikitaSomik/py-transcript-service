@@ -14,6 +14,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
+from tests.monolith import FakeMonolith
 from transcript.logs import json_log_handler
 from transcript.postgres.migrate import apply_migrations, packaged_migrations
 
@@ -71,6 +72,12 @@ def silent_port() -> Iterator[int]:
     with socket.create_server(("127.0.0.1", 0), backlog=16) as listener:
         port: int = listener.getsockname()[1]
         yield port
+
+
+@pytest.fixture
+def monolith() -> Iterator[FakeMonolith]:
+    with FakeMonolith() as fake:
+        yield fake
 
 
 @pytest.fixture
