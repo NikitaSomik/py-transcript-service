@@ -67,8 +67,8 @@ and `MonolithAccess` answers it over HTTP with a timeout.
 - A read whose answer is kept costs no call to the monolith. 0007's consequence, "reading a
   transcript costs one call to the monolith", becomes one call per member and workspace in
   five minutes. 0007's status line says so.
-- A removed member keeps reading transcripts for up to 5 minutes until signals exist, and
-  for seconds after.
+- A removed member keeps reading transcripts for up to 5 minutes until signals exist. With
+  signals, for seconds after, or for up to 5 minutes while the consumer is disconnected.
 - The API process runs a sweeping task, and with step 2 a RabbitMQ connection, each owned
   by the API's process around its server.
 - Reads that share one call send the monolith the `request_id` of the read that started it;
