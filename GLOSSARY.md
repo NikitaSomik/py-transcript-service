@@ -12,6 +12,16 @@ and are not redefined here.
 
 ## Transcripts
 
+**Access**:
+The monolith's answer about one member in one workspace: their permissions there.
+Transcript keeps it in memory for minutes and forgets it on the monolith's signal.
+_Avoid_: authorisation, rights, session
+
+**Signal (to forget)**:
+A message from the monolith that a member's access, or a token, changed; it carries no
+permissions, and Transcript only forgets what it keeps.
+_Avoid_: event (for this message), invalidation, sync
+
 **Transcript**:
 The text of what was said in a meeting's recording: its phrases, in the order they
 started. One per meeting at most.
