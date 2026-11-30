@@ -25,12 +25,15 @@ and `MonolithAccess` answers it over HTTP with a timeout.
 - **Answers live in a `dict` owned by the event loop**: 5 minutes for an answer with
   permissions and 30 seconds for one without, and, once keys are tokens (step 2), never
   past the token's expiry. The clock is passed in, so tests move time instead of sleeping.
-- **Concurrent misses for the same key await one call**: the first miss stores an
-  `asyncio.Future` for the key, the others await it. No dependency is added for it.
+- **Concurrent misses for the same key await one call**: the first miss starts the call as
+  an `asyncio.Task` stored for the key, and every miss awaits it through `asyncio.shield`,
+  so that a reader who leaves does not cancel the call for the others. No dependency is
+  added for it.
 - **A failed call is not kept.** `AccessUnknownError` reaches the domain as today, and the
   read is refused with `503`.
-- **Expired answers are swept once a minute** by a task that the application's lifespan
-  starts, stops and awaits.
+- **Expired answers are swept once a minute** by a task that the API's process starts
+  around its server, and stops and awaits, with the calls still in flight, when the server
+  ends.
 - **Signals (step 2).** A consumer in `transcript.accesssignals` reads Transcript's own
   queue on the monolith's fanout exchange and tells the cache to forget a member in a
   workspace, or a token. Each forget raises a generation counter, so that an answer asked
@@ -67,7 +70,9 @@ and `MonolithAccess` answers it over HTTP with a timeout.
 - A removed member keeps reading transcripts for up to 5 minutes until signals exist, and
   for seconds after.
 - The API process runs a sweeping task, and with step 2 a RabbitMQ connection, each owned
-  by the lifespan.
+  by the API's process around its server.
+- Reads that share one call send the monolith the `request_id` of the read that started it;
+  the others' ids do not reach the monolith's logs.
 - Tests cover: a hit and a miss; two concurrent misses making one call; a refusal kept 30
   seconds and an answer kept 5 minutes; a failure not kept; with step 2, a signal while a
   call is in flight, a disconnect that shortens answers to 5 minutes, and a reconnect
