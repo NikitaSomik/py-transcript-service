@@ -1,7 +1,7 @@
 # 0007. A transcript is read by whoever may `view` its workspace, asked of the monolith, and is read when its page loads
 
-- Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
+- Status: accepted, superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)
+- Date: 2026-11-29
 - Implemented in: #5
 
 ## Context
@@ -51,6 +51,7 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
 ## Consequences
 
 - Reading a transcript costs one call to the monolith, like reading a meeting in Meet.
+  *Superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md): one call per member and workspace in five minutes.*
 - The transcript is found before the monolith is asked, since its workspace names whom
   to ask: while the monolith is down, a meeting with a transcript answers `503` and one
   without answers `404`, and the two take different times. Meet reads a meeting the same

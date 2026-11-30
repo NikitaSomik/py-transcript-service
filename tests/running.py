@@ -1,12 +1,14 @@
 import functools
 import secrets
 import time
+from contextlib import AsyncExitStack
 
 import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
+from transcript.accesscache.cache import AccessCache, ticks_every
 from transcript.accesstoken.verifier import AccessTokenVerifier
 from transcript.domain.read_transcript import ReadTranscript
 from transcript.domain.take_recording import TakeRecording
@@ -24,6 +26,7 @@ ANSWERS_WITHIN_IN_TESTS = 0.5
 # `.invalid` never resolves (RFC 6761): an app that is not meant to ask the monolith cannot.
 UNREACHABLE_MONOLITH = "http://monolith.invalid"
 ACCESS_TOKEN_LIVES_SECONDS = 15 * 60
+SWEEP_EVERY_SECONDS = 60
 
 
 @functools.cache
@@ -73,9 +76,22 @@ class Transcript:
         await self._pool.open()
         self._s3_client = httpx.AsyncClient(trust_env=False)
         self._monolith_client = httpx.AsyncClient(trust_env=False)
+        registry = new_registry()
+        access = AccessCache(
+            MonolithAccess(
+                self.monolith_url,
+                service_token=self.service_token,
+                answers_within=ANSWERS_WITHIN_IN_TESTS,
+                client=self._monolith_client,
+            ),
+            now=time.monotonic,
+            registry=registry,
+        )
+        self._running = AsyncExitStack()
+        await self._running.enter_async_context(access.running(ticks_every(SWEEP_EVERY_SECONDS)))
         app = create_app(
             dependencies=[PostgreSQL(self._pool), S3Endpoint(self.s3_url, self._s3_client)],
-            registry=new_registry(),
+            registry=registry,
             ready_within=ANSWERS_WITHIN_IN_TESTS,
             routers=[
                 recordings_router(
@@ -89,12 +105,7 @@ class Transcript:
                         transcripts=PostgreSQLTranscripts(
                             self._pool, answers_within=ANSWERS_WITHIN_IN_TESTS
                         ),
-                        access=MonolithAccess(
-                            self.monolith_url,
-                            service_token=self.service_token,
-                            answers_within=ANSWERS_WITHIN_IN_TESTS,
-                            client=self._monolith_client,
-                        ),
+                        access=access,
                     ),
                     access_tokens=AccessTokenVerifier(monoliths_signing_key().public_key()),
                 ),
@@ -109,6 +120,7 @@ class Transcript:
 
     async def __aexit__(self, *_: object) -> None:
         await self._client.aclose()
+        await self._running.aclose()
         await self._monolith_client.aclose()
         await self._s3_client.aclose()
         await self._pool.close(timeout=1)

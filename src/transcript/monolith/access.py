@@ -8,6 +8,7 @@ import httpx
 
 from transcript.domain.access import AccessUnknownError, MemberAccess
 from transcript.domain.recording import UserId
+from transcript.logs import REQUEST_ID
 
 # The answer is a few hundred bytes; anything far larger is not the answer.
 ANSWER_AT_MOST = 64 * 1024
@@ -17,6 +18,11 @@ _VERSION_7 = 7
 
 class _UnreadableAnswerError(Exception):
     pass
+
+
+def can_be_a_workspace(workspace_id: UUID) -> bool:
+    """The monolith gives its workspaces UUIDv7 ids, and its route takes no other."""
+    return workspace_id.version == _VERSION_7
 
 
 class MonolithAccess:
@@ -40,7 +46,7 @@ class MonolithAccess:
         """An id that no workspace of the monolith can have is answered here, as a workspace
         that does not exist: the monolith's route takes only UUIDv7 and says `404` to the
         rest, which would read as the monolith failing."""
-        if workspace_id.version != _VERSION_7:
+        if not can_be_a_workspace(workspace_id):
             return MemberAccess(permissions=frozenset())
 
         asked = time.monotonic()
@@ -65,6 +71,9 @@ class MonolithAccess:
             "Authorization": f"Bearer {self._service_token}",
             "Accept": "application/json",
         }
+        request_id = REQUEST_ID.get()
+        if request_id is not None:
+            headers["X-Request-Id"] = request_id
         # The endpoint does not redirect. Whatever does is not the monolith's answer, and
         # following it would carry the service token along.
         async with self._client.stream(
