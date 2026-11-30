@@ -7,8 +7,9 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import class_row
 
+from transcript.domain.phrase import Phrase
 from transcript.domain.read_transcript import TranscriptsUnavailableError
-from transcript.domain.recording import UserId
+from transcript.domain.recording import Language, UserId
 from transcript.domain.transcript import Transcript
 from transcript.domain.transcription import TranscriptionStatus
 from transcript.postgres.database import Pool
@@ -19,8 +20,18 @@ class _TranscriptRow:
     id: UUID
     workspace_id: UUID
     status: str
+    transcript_language: str | None
     created_at: datetime
+    finished_at: datetime | None
     lost_user_ids: list[int]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _PhraseRow:
+    user_id: int
+    started_at: datetime
+    ended_at: datetime
+    text: str
 
 
 class PostgreSQLTranscripts:
@@ -40,7 +51,8 @@ class PostgreSQLTranscripts:
                 connection.cursor(row_factory=class_row(_TranscriptRow)) as cursor,
             ):
                 await cursor.execute(
-                    "SELECT t.id, t.workspace_id, t.status, t.created_at,"
+                    "SELECT t.id, t.workspace_id, t.status, t.transcript_language,"
+                    " t.created_at, t.finished_at,"
                     " array_remove(array_agg(l.user_id ORDER BY l.user_id), NULL)"
                     " AS lost_user_ids"
                     " FROM transcriptions t"
@@ -50,6 +62,15 @@ class PostgreSQLTranscripts:
                     (meeting_id,),
                 )
                 row = await cursor.fetchone()
+                phrases: list[_PhraseRow] = []
+                if row is not None:
+                    async with connection.cursor(row_factory=class_row(_PhraseRow)) as phrase_rows:
+                        await phrase_rows.execute(
+                            "SELECT user_id, started_at, ended_at, text FROM transcription_phrases"
+                            " WHERE transcription_id = %s ORDER BY started_at, id",
+                            (row.id,),
+                        )
+                        phrases = await phrase_rows.fetchall()
         except TimeoutError as error:
             raise TranscriptsUnavailableError(
                 meeting_id=meeting_id,
@@ -64,16 +85,25 @@ class PostgreSQLTranscripts:
             ) from error
         if row is None:
             return None
-        # No worker writes the language, the phrases or the end yet; until one does, a
-        # transcript has none of them.
+        language = None
+        if row.transcript_language is not None:
+            language = Language(row.transcript_language)
         return Transcript(
             id=row.id,
             meeting_id=meeting_id,
             workspace_id=row.workspace_id,
             status=TranscriptionStatus(row.status),
-            language=None,
+            language=language,
             lost_user_ids=frozenset(UserId(user_id) for user_id in row.lost_user_ids),
-            phrases=(),
+            phrases=tuple(
+                Phrase(
+                    user_id=UserId(phrase.user_id),
+                    started_at=phrase.started_at,
+                    ended_at=phrase.ended_at,
+                    text=phrase.text,
+                )
+                for phrase in phrases
+            ),
             created_at=row.created_at,
-            finished_at=None,
+            finished_at=row.finished_at,
         )

@@ -1,24 +1,31 @@
 import functools
 import secrets
 import time
+from dataclasses import dataclass
+from datetime import timedelta
 
 import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+from prometheus_client import CollectorRegistry
 
+from tests.fakes import FakeClock
 from transcript.accesstoken.verifier import AccessTokenVerifier
 from transcript.domain.read_transcript import ReadTranscript
 from transcript.domain.take_recording import TakeRecording
+from transcript.domain.transcribe_recording import AudioStore, SpeechRecognizer, TranscribeRecording
 from transcript.http.app import create_app
 from transcript.http.recordings import recordings_router
 from transcript.http.transcripts import transcripts_router
 from transcript.metrics import new_registry
 from transcript.monolith.access import MonolithAccess
-from transcript.postgres.database import PostgreSQL, new_pool
+from transcript.postgres.database import Pool, PostgreSQL, new_pool
+from transcript.postgres.transcription_queue import PostgreSQLTranscriptionQueue
 from transcript.postgres.transcriptions import PostgreSQLTranscriptions
 from transcript.postgres.transcripts import PostgreSQLTranscripts
 from transcript.s3.endpoint import S3Endpoint
+from transcript.worker import Pace, Worker, WorkerMetrics
 
 ANSWERS_WITHIN_IN_TESTS = 0.5
 # `.invalid` never resolves (RFC 6761): an app that is not meant to ask the monolith cannot.
@@ -112,3 +119,38 @@ class Transcript:
         await self._monolith_client.aclose()
         await self._s3_client.aclose()
         await self._pool.close(timeout=1)
+
+
+PACE = Pace(lease=timedelta(minutes=5), renew_every=timedelta(minutes=1), idle=timedelta(seconds=5))
+
+
+@dataclass(frozen=True, kw_only=True)
+class WorkerPorts:
+    """What the worker reaches besides PostgreSQL: the S3 storage, the model and the clock."""
+
+    audio_store: AudioStore
+    recognizer: SpeechRecognizer
+    clock: FakeClock
+
+
+def worker_of(
+    pool: Pool,
+    ports: WorkerPorts,
+    *,
+    pace: Pace = PACE,
+    registry: CollectorRegistry | None = None,
+) -> Worker:
+    """The real worker on the real PostgreSQL, with the ports it is given."""
+    queue = PostgreSQLTranscriptionQueue(pool, answers_within=ANSWERS_WITHIN_IN_TESTS)
+    return Worker(
+        transcriptions=queue,
+        transcribe=TranscribeRecording(
+            transcriptions=queue,
+            audio_store=ports.audio_store,
+            recognizer=ports.recognizer,
+            clock=ports.clock,
+        ),
+        clock=ports.clock,
+        pace=pace,
+        metrics=WorkerMetrics(registry or new_registry()),
+    )

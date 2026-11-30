@@ -14,10 +14,19 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from tests.fakes import FakeAudioStore, FakeClock, FakeSpeechRecognizer, Speech
 from tests.monolith import FakeMonolith
-from tests.running import Transcript, access_token_of, monoliths_signing_key
+from tests.running import (
+    Transcript,
+    WorkerPorts,
+    access_token_of,
+    monoliths_signing_key,
+    worker_of,
+)
 from tests.test_recordings import (
+    FIRST_TRACK,
     JSON_API,
+    SECOND_TRACK,
     WORKSPACE_ID,
     Body,
     Json,
@@ -28,6 +37,7 @@ from tests.test_recordings import (
     logged,
 )
 from transcript.domain.recording import UserId
+from transcript.postgres.database import new_pool
 
 pytestmark = pytest.mark.anyio
 
@@ -459,3 +469,112 @@ async def test_a_method_other_than_get_is_answered_405(
     assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED
     assert response.headers["allow"] == "GET"
     assert_refused(response, error_document(HTTPStatus.METHOD_NOT_ALLOWED, "Method Not Allowed."))
+
+
+def key_of(track: Json) -> str:
+    assert isinstance(track, dict)
+    key = track["key"]
+    assert isinstance(key, str)
+    return key
+
+
+def attributes_of(response: httpx.Response) -> dict[str, Json]:
+    document = response.json()
+    assert isinstance(document, dict)
+    attributes = document["data"]["attributes"]
+    assert isinstance(attributes, dict)
+    return attributes
+
+
+async def transcribed(
+    database_url: str, *, speech_by_key: dict[str, Speech], finished_at: datetime
+) -> None:
+    """A worker runs the oldest queued transcription, with the S3 storage and the model as
+    fakes that hold `speech_by_key`."""
+    audio = FakeAudioStore()
+    recognizer = FakeSpeechRecognizer()
+    for key, speech in speech_by_key.items():
+        audio.audio[key] = key.encode()
+        recognizer.speech[key.encode()] = speech
+    pool = new_pool(database_url)
+    await pool.open()
+    try:
+        worker = worker_of(
+            pool,
+            WorkerPorts(audio_store=audio, recognizer=recognizer, clock=FakeClock(finished_at)),
+        )
+        assert await worker.claim_and_run_once()
+    finally:
+        await pool.close(timeout=1)
+
+
+async def test_a_done_transcript_is_read_with_its_language_and_phrases_in_the_order_they_started(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    monolith.answers_permissions("view")
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        await transcribed(
+            migrated_database,
+            speech_by_key={
+                key_of(FIRST_TRACK): Speech(
+                    phrases=((0.2, 2.5, "Добрий день"), (5.0, 6.25, "Почнімо"))
+                ),
+                key_of(SECOND_TRACK): Speech(phrases=((0.5, 1.75, "Привіт"),)),
+            },
+            finished_at=datetime(2026, 12, 1, 10, 44, 52, 500_000, tzinfo=UTC),
+        )
+        response = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+
+    assert response.status_code == HTTPStatus.OK
+    attributes = attributes_of(response)
+    assert attributes["status"] == "done"
+    assert attributes["language"] == "uk"
+    assert attributes["lost_user_ids"] == [9]
+    assert attributes["phrases"] == [
+        {
+            "user_id": 7,
+            "started_at": "2026-12-01T10:00:03.320+00:00",
+            "ended_at": "2026-12-01T10:00:05.620+00:00",
+            "text": "Добрий день",
+        },
+        {
+            "user_id": 8,
+            "started_at": "2026-12-01T10:00:04.500+00:00",
+            "ended_at": "2026-12-01T10:00:05.750+00:00",
+            "text": "Привіт",
+        },
+        {
+            "user_id": 7,
+            "started_at": "2026-12-01T10:00:08.120+00:00",
+            "ended_at": "2026-12-01T10:00:09.370+00:00",
+            "text": "Почнімо",
+        },
+    ]
+    assert attributes["finished_at"] == "2026-12-01T10:44:52+00:00"
+
+
+async def test_a_done_transcript_without_speech_and_without_a_chosen_language_has_none(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    monolith.answers_permissions("view")
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id, language=None)
+        await transcribed(
+            migrated_database,
+            speech_by_key={key_of(FIRST_TRACK): Speech(), key_of(SECOND_TRACK): Speech()},
+            finished_at=datetime(2026, 12, 1, 10, 44, 52, tzinfo=UTC),
+        )
+        response = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+
+    attributes = attributes_of(response)
+    assert (attributes["status"], attributes["language"], attributes["phrases"]) == (
+        "done",
+        None,
+        [],
+    )
+    assert attributes["finished_at"] == "2026-12-01T10:44:52+00:00"

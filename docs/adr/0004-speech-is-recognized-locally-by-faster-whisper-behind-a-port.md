@@ -22,8 +22,21 @@ measured here yet.
   in the three languages, run with each size on the machine Transcript runs on, compared
   on speed and on the errors a reader would notice. The result is a dated note here; the
   size is configuration.
+- **The model's weights are pinned to a revision** of their repository on Hugging Face, a
+  commit hash in the configuration beside the size: a size alone names whatever weights
+  the repository holds when the worker starts.
+- **Each transcript records what recognized it**: the model, the revision of its weights
+  and the engine (the versions of faster-whisper and CTranslate2, the device and the
+  precision), written with `done`. The configuration chooses the model for what is
+  recognized next; only the transcript remembers what recognized it, once the
+  configuration has changed. The API does not show it: it is for comparing models and
+  finding the transcripts to recognize again.
 - **The language is the one the creator chose when starting the meeting**, for every
-  track; with none chosen, it is detected on each track by itself.
+  track; with none chosen, it is detected on each track by itself, as the likeliest of
+  English, German and Ukrainian, since on Ukrainian speech Whisper often finds Russian.
+- **A track longer than 240 minutes is refused before it is decoded**, by the length its
+  container states: decoded, it would take a gigabyte of memory, and no meeting lasts that
+  long.
 - **Silence is skipped** by the model's voice activity filter, so a muted participant's
   track costs little.
 

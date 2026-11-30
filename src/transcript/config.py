@@ -1,13 +1,16 @@
 """Transcript's configuration, read from the environment once, at start."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 HIGHEST_PORT = 65535
+_COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
 
 
 class ConfigurationError(Exception):
@@ -30,6 +33,12 @@ class ListenAddress:
 
 
 @dataclass(frozen=True, kw_only=True)
+class S3Credentials:
+    access_key_id: str
+    secret_access_key: str = field(repr=False)
+
+
+@dataclass(frozen=True, kw_only=True)
 class ApiConfig:
     listen: ListenAddress
     database_url: str = field(repr=False)
@@ -43,6 +52,16 @@ class ApiConfig:
 @dataclass(frozen=True, kw_only=True)
 class WorkerConfig:
     metrics_listen: ListenAddress
+    database_url: str = field(repr=False)
+    s3_url: str
+    s3_bucket: str
+    s3_region: str
+    s3_credentials: S3Credentials
+    whisper_model: str
+    whisper_model_revision: str
+    whisper_models_dir: str
+    lease: timedelta
+    lease_renewed_every: timedelta
 
 
 def api_config(environ: Mapping[str, str]) -> ApiConfig:
@@ -69,8 +88,39 @@ def api_config(environ: Mapping[str, str]) -> ApiConfig:
 def worker_config(environ: Mapping[str, str]) -> WorkerConfig:
     env = _Required(environ)
     metrics_listen = env.value("METRICS_LISTEN_ADDR")
+    database = env.value("DATABASE_URL")
+    s3 = env.value("S3_URL")
+    bucket = env.value("S3_BUCKET")
+    region = env.value("S3_REGION")
+    access_key_id = env.value("S3_ACCESS_KEY_ID")
+    secret_access_key = env.value("S3_SECRET_ACCESS_KEY")
+    whisper_model = env.value("WHISPER_MODEL")
+    whisper_model_revision = env.value("WHISPER_MODEL_REVISION")
+    whisper_models_dir = env.value("WHISPER_MODELS_DIR")
+    lease = env.value("LEASE_SECONDS")
+    renewed_every = env.value("LEASE_RENEWED_EVERY_SECONDS")
     env.refuse_missing()
-    return WorkerConfig(metrics_listen=_listen_address("METRICS_LISTEN_ADDR", metrics_listen))
+    lease_lasts = _seconds("LEASE_SECONDS", lease)
+    lease_renewed_every = _seconds("LEASE_RENEWED_EVERY_SECONDS", renewed_every)
+    if lease_renewed_every >= lease_lasts:
+        raise MalformedVariableError(
+            "LEASE_RENEWED_EVERY_SECONDS", must_be="shorter than LEASE_SECONDS"
+        )
+    return WorkerConfig(
+        metrics_listen=_listen_address("METRICS_LISTEN_ADDR", metrics_listen),
+        database_url=_postgresql_url("DATABASE_URL", database),
+        s3_url=_http_url("S3_URL", s3, such_as="http://rustfs:9000"),
+        s3_bucket=bucket,
+        s3_region=region,
+        s3_credentials=S3Credentials(
+            access_key_id=access_key_id, secret_access_key=secret_access_key
+        ),
+        whisper_model=whisper_model,
+        whisper_model_revision=_commit_hash("WHISPER_MODEL_REVISION", whisper_model_revision),
+        whisper_models_dir=whisper_models_dir,
+        lease=lease_lasts,
+        lease_renewed_every=lease_renewed_every,
+    )
 
 
 def database_url(environ: Mapping[str, str]) -> str:
@@ -106,6 +156,18 @@ def _listen_address(name: str, text: str) -> ListenAddress:
     if host == "" or not port.isdigit() or not 0 < int(port) <= HIGHEST_PORT:
         raise MalformedVariableError(name, must_be=must_be)
     return ListenAddress(host=host, port=int(port))
+
+
+def _seconds(name: str, text: str) -> timedelta:
+    if not text.isdigit() or int(text) == 0:
+        raise MalformedVariableError(name, must_be="a whole number of seconds above zero")
+    return timedelta(seconds=int(text))
+
+
+def _commit_hash(name: str, text: str) -> str:
+    if _COMMIT_HASH.fullmatch(text) is None:
+        raise MalformedVariableError(name, must_be="a commit hash of 40 lowercase hex digits")
+    return text
 
 
 def _postgresql_url(name: str, text: str) -> str:

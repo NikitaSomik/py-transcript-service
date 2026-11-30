@@ -14,7 +14,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
 FROM python:3.13.18-slim-trixie
-RUN useradd --system --uid 10001 --no-create-home transcript
+RUN useradd --system --uid 10001 --no-create-home transcript \
+    && mkdir /models \
+    && chown transcript /models
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1

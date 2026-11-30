@@ -27,7 +27,13 @@ def test_run_refuses_a_command_it_does_not_have(command: list[str]) -> None:
             " MONOLITH_URL, TRANSCRIPT_SERVICE_TOKEN",
             id="api",
         ),
-        pytest.param(["worker"], "METRICS_LISTEN_ADDR", id="worker"),
+        pytest.param(
+            ["worker"],
+            "METRICS_LISTEN_ADDR, DATABASE_URL, S3_URL, S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID,"
+            " S3_SECRET_ACCESS_KEY, WHISPER_MODEL, WHISPER_MODEL_REVISION, WHISPER_MODELS_DIR,"
+            " LEASE_SECONDS, LEASE_RENEWED_EVERY_SECONDS",
+            id="worker",
+        ),
         pytest.param(["migrate"], "DATABASE_URL", id="migrate"),
     ],
 )
