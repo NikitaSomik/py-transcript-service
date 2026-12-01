@@ -1,8 +1,7 @@
-import asyncio
-import contextlib
 import io
 import threading
 from datetime import timedelta
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from typing import Self
@@ -20,6 +19,7 @@ from transcript.domain.transcribe_recording import (
     UndecodableAudioError,
 )
 from transcript.domain.transcription import RecognizedBy
+from transcript.threads import in_a_stoppable_thread, in_a_thread
 
 SAMPLE_RATE = 16_000
 """The rate Whisper's models hear at."""
@@ -75,20 +75,13 @@ class WhisperSpeechRecognizer:
         )
 
     async def duration_of(self, audio: bytes) -> timedelta:
-        return await asyncio.to_thread(_duration_of, audio)
+        return await in_a_thread(partial(_duration_of, audio))
 
     async def recognize(self, audio: bytes, language: Language | None) -> Recognition:
         stopping = threading.Event()
-        recognizing = asyncio.ensure_future(
-            asyncio.to_thread(self._recognized, audio, language, stopping)
+        return await in_a_stoppable_thread(
+            partial(self._recognized, audio, language, stopping), stopping=stopping
         )
-        try:
-            return await asyncio.shield(recognizing)
-        except asyncio.CancelledError:
-            stopping.set()
-            with contextlib.suppress(_RecognitionStoppedError):
-                await recognizing
-            raise
 
     def _recognized(
         self, audio: bytes, language: Language | None, stopping: threading.Event

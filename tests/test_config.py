@@ -158,6 +158,22 @@ def test_the_worker_reads_every_variable_it_needs() -> None:
     )
 
 
+def test_the_worker_takes_a_lease_of_a_day_renewed_every_half_of_it() -> None:
+    config = worker_config(
+        {**WORKER_ENVIRONMENT, "LEASE_SECONDS": "86400", "LEASE_RENEWED_EVERY_SECONDS": "43200"}
+    )
+
+    assert (config.lease, config.lease_renewed_every) == (timedelta(days=1), timedelta(hours=12))
+
+
+def test_the_worker_takes_an_s3_url_ending_in_a_slash_and_a_bucket_with_dots() -> None:
+    config = worker_config(
+        {**WORKER_ENVIRONMENT, "S3_URL": "http://rustfs:9000/", "S3_BUCKET": "meet.recordings-1"}
+    )
+
+    assert (config.s3_url, config.s3_bucket) == ("http://rustfs:9000/", "meet.recordings-1")
+
+
 def test_the_worker_configuration_does_not_show_its_secrets() -> None:
     shown = repr(worker_config(WORKER_ENVIRONMENT))
 
@@ -203,6 +219,17 @@ def test_the_worker_names_every_missing_variable_at_once() -> None:
         ),
         pytest.param("LEASE_RENEWED_EVERY_SECONDS", "-60", id="renewal below zero"),
         pytest.param("LEASE_RENEWED_EVERY_SECONDS", "300", id="renewal as long as the lease"),
+        pytest.param(
+            "LEASE_RENEWED_EVERY_SECONDS", "151", id="renewal past half the lease, one try a lease"
+        ),
+        pytest.param("LEASE_SECONDS", "86401", id="lease longer than a day"),
+        pytest.param("S3_URL", "http://rustfs:9000/recordings", id="s3 url with a path"),
+        pytest.param("S3_URL", "http://rustfs:9000?region=eu", id="s3 url with a query"),
+        pytest.param("S3_BUCKET", "recordings/meet", id="bucket with a slash"),
+        pytest.param("S3_BUCKET", "Recordings", id="bucket in capitals"),
+        pytest.param("S3_BUCKET", "re", id="bucket too short"),
+        pytest.param("S3_BUCKET", "-recordings", id="bucket starting with a hyphen"),
+        pytest.param("LEASE_SECONDS", "1" + "0" * 12, id="lease past what a date can reach"),
     ],
 )
 def test_the_worker_refuses_a_malformed_variable(name: str, value: str) -> None:

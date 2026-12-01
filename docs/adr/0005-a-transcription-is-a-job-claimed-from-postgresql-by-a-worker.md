@@ -20,8 +20,10 @@ beside the first. Transcript already keeps its data in PostgreSQL.
   another command. It takes one transcription at a time: in a short transaction,
   `SELECT … FOR UPDATE SKIP LOCKED` on the oldest `queued` one, marked `processing` with a
   lease.
-- **A worker renews its lease while it works**; a transcription whose lease has run out is
-  `queued` again, so the work of a killed worker is picked up by the next one.
+- **A worker renews its lease while it works**, at least twice a lease, so that a renewal
+  PostgreSQL does not answer is tried again before the lease runs out; a lease lasts a day
+  at most. A transcription whose lease has run out is `queued` again, so the work of a
+  killed worker is picked up by the next one.
 - **Each claim has an id, and every write of the claimed transcription names it**: the
   renewal, the final status with the phrases, the return to `queued`. A worker whose lease
   ran out while it still worked finds its claim gone, once the transcription was put back,

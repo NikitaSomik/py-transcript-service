@@ -18,15 +18,20 @@ from transcript.domain.transcription import RecognizedBy
 
 class FakeAudioStore:
     """Audio by key; a key it was told is unavailable answers as an S3 storage that is
-    down."""
+    down, and one it was told is too large as audio past any bound would."""
 
     def __init__(self) -> None:
         self.audio: dict[str, bytes] = {}
         self.unavailable: set[str] = set()
+        self.too_large: set[str] = set()
         self.reads: list[str] = []
+        self.bounds: list[int] = []
 
     async def read(self, key: str, *, at_most_bytes: int) -> bytes:
         self.reads.append(key)
+        self.bounds.append(at_most_bytes)
+        if key in self.too_large:
+            raise AudioTooLargeError(key=key, size=at_most_bytes + 1)
         if key in self.unavailable:
             raise AudioStoreUnavailableError(
                 key=key, waited_seconds=0, cause="the fake S3 storage is down"

@@ -38,7 +38,8 @@ measured here yet.
   English, German and Ukrainian, since on Ukrainian speech Whisper often finds Russian.
 - **A track longer than 240 minutes is refused before it is decoded**, by the length its
   container states: decoded, it would take a gigabyte of memory, and no meeting lasts that
-  long.
+  long. A file larger than 240 minutes at 128 kbit/s (about 230 MB) is refused before it is
+  read, by the size the S3 storage states.
 - **Silence is skipped** by the model's voice activity filter, so a muted participant's
   track costs little.
 

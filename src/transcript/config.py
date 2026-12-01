@@ -11,7 +11,9 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 HIGHEST_PORT = 65535
 _COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
+_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
 _MOST_DIGITS = 18
+LONGEST_LEASE = timedelta(days=1)
 
 
 class ConfigurationError(Exception):
@@ -78,7 +80,7 @@ def api_config(environ: Mapping[str, str]) -> ApiConfig:
     return ApiConfig(
         listen=_listen_address("LISTEN_ADDR", listen),
         database_url=_postgresql_url("DATABASE_URL", database),
-        s3_url=_http_url("S3_URL", s3, such_as="http://rustfs:9000"),
+        s3_url=_s3_url("S3_URL", s3),
         recordings_token=recordings_token,
         access_token_public_key=_rsa_public_key("ACCESS_TOKEN_PUBLIC_KEY", public_key),
         monolith_url=_http_url("MONOLITH_URL", monolith, such_as="http://nginx"),
@@ -102,16 +104,20 @@ def worker_config(environ: Mapping[str, str]) -> WorkerConfig:
     renewed_every = env.value("LEASE_RENEWED_EVERY_SECONDS")
     env.refuse_missing()
     lease_lasts = _seconds("LEASE_SECONDS", lease)
+    if lease_lasts > LONGEST_LEASE:
+        raise MalformedVariableError("LEASE_SECONDS", must_be="a day at most")
     lease_renewed_every = _seconds("LEASE_RENEWED_EVERY_SECONDS", renewed_every)
-    if lease_renewed_every >= lease_lasts:
+    # Twice a lease at least: a renewal PostgreSQL does not answer is tried again before the
+    # lease runs out.
+    if lease_renewed_every * 2 > lease_lasts:
         raise MalformedVariableError(
-            "LEASE_RENEWED_EVERY_SECONDS", must_be="shorter than LEASE_SECONDS"
+            "LEASE_RENEWED_EVERY_SECONDS", must_be="half of LEASE_SECONDS at most"
         )
     return WorkerConfig(
         metrics_listen=_listen_address("METRICS_LISTEN_ADDR", metrics_listen),
         database_url=_postgresql_url("DATABASE_URL", database),
-        s3_url=_http_url("S3_URL", s3, such_as="http://rustfs:9000"),
-        s3_bucket=bucket,
+        s3_url=_s3_url("S3_URL", s3),
+        s3_bucket=_bucket("S3_BUCKET", bucket),
         s3_region=region,
         s3_credentials=S3Credentials(
             access_key_id=access_key_id, secret_access_key=secret_access_key
@@ -200,6 +206,27 @@ def _http_url(name: str, text: str, *, such_as: str) -> str:
         raise MalformedVariableError(name, must_be=must_be)
     if port == 0:
         raise MalformedVariableError(name, must_be=must_be)
+    return text
+
+
+def _s3_url(name: str, text: str) -> str:
+    """The storage's root: a path would sit before every key, and the keys be looked for in
+    the wrong place."""
+    url = urlsplit(_http_url(name, text, such_as="http://rustfs:9000"))
+    if url.path not in {"", "/"} or url.query or url.fragment:
+        raise MalformedVariableError(
+            name, must_be="the S3 storage's root, without a path or a query"
+        )
+    return text
+
+
+def _bucket(name: str, text: str) -> str:
+    if _BUCKET.fullmatch(text) is None:
+        raise MalformedVariableError(
+            name,
+            must_be="a bucket name of S3's rules: 3 to 63 lowercase letters, digits, dots"
+            " and hyphens, starting and ending with a letter or a digit",
+        )
     return text
 
 

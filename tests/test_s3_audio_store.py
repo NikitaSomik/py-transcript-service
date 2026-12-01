@@ -148,8 +148,26 @@ async def test_a_read_cancelled_again_while_it_waits_for_its_thread_still_waits_
             await asyncio.sleep(0)
             reading.cancel()
             with pytest.raises(asyncio.CancelledError):
-                await reading
+                async with asyncio.timeout(5):
+                    await reading
 
     # The client tries twice, and its second try waits out a whole read timeout after the
     # cancellation: returning sooner means the thread was left reading.
     assert time.perf_counter() - cancelled_at >= 0.5
+
+
+async def test_the_audio_is_read_past_a_proxy_named_in_the_environment(
+    bucket: Bucket, closed_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = f"recordings/{uuid.uuid4()}/TR_direct.ogg"
+    await asyncio.to_thread(
+        bucket.client.put_object, Bucket=bucket.name, Key=key, Body=b"OggS audio"
+    )
+    for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
+        monkeypatch.setenv(name, f"http://127.0.0.1:{closed_port}")
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+
+    assert (
+        await store_of(bucket.url, bucket.name).read(key, at_most_bytes=ANY_SIZE) == b"OggS audio"
+    )

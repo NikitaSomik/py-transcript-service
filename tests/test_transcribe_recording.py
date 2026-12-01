@@ -7,6 +7,7 @@ from tests.fakes import FakeAudioStore, FakeClock, FakeSpeechRecognizer, Speech
 from transcript.domain.phrase import Phrase
 from transcript.domain.recording import Language, Recording, Track, UserId
 from transcript.domain.transcribe_recording import (
+    LARGEST_TRACK_BYTES,
     LONGEST_TRACK,
     ClaimLostError,
     Recognition,
@@ -253,6 +254,30 @@ async def test_a_track_longer_than_a_meeting_lasts_fails_the_transcription_unrec
     assert outcome.status is TranscriptionStatus.FAILED
     assert stand.recognizer.asked == [(b"a", None)]
     assert stand.queue.saved[0][0] is TranscriptionStatus.FAILED
+
+
+async def test_a_track_is_read_up_to_the_size_of_the_longest_a_meeting_lasts() -> None:
+    stand = Stand()
+    stand.has("a", Speech(phrases=((0, 1, "…"),)))
+
+    outcome = await stand.use_case.handle(claimed(track(7, "a")))
+
+    assert stand.audio.bounds == [LARGEST_TRACK_BYTES]
+    assert LARGEST_TRACK_BYTES == 240 * 60 * 128_000 // 8
+    assert outcome.status is TranscriptionStatus.DONE
+
+
+async def test_a_file_larger_than_the_longest_track_fails_on_its_first_attempt() -> None:
+    stand = Stand()
+    stand.has("a", Speech(phrases=((0, 1, "…"),)))
+    stand.audio.too_large.add("a")
+    transcription = claimed(track(7, "a"))
+
+    outcome = await stand.use_case.handle(transcription)
+
+    assert outcome.status is TranscriptionStatus.FAILED
+    assert transcription.attempts == 1
+    assert stand.recognizer.asked == []
 
 
 async def test_a_missing_file_fails_the_transcription_on_its_first_attempt() -> None:

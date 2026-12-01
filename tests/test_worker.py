@@ -180,7 +180,8 @@ async def running[T](step: "asyncio.Future[T]") -> AsyncIterator[None]:
     finally:
         if not step.done():
             step.cancel()
-        await asyncio.gather(step, return_exceptions=True)
+        async with asyncio.timeout(5):
+            await asyncio.gather(step, return_exceptions=True)
 
 
 async def until_recognizing[T](recognizer: FakeSpeechRecognizer, step: "asyncio.Future[T]") -> None:
@@ -326,7 +327,8 @@ async def test_the_lease_is_renewed_while_the_worker_works(stand: Stand) -> None
         assert stand.row(meeting_id)[2] == claimed_at + PACE.renew_every + PACE.lease
         assert recognizer.hold is not None
         recognizer.hold.set()
-        await step
+        async with asyncio.timeout(5):
+            await step
     assert stand.row(meeting_id)[0] == "done"
 
 
@@ -348,7 +350,8 @@ async def test_a_transcription_whose_lease_ran_out_is_queued_again_and_claimed_b
 
         assert stalled.hold is not None
         stalled.hold.set()
-        await stalled_step
+        async with asyncio.timeout(5):
+            await stalled_step
 
     assert stand.row(meeting_id)[:2] == ("done", 2)
     assert stand.phrases(meeting_id) == [(7, at(0), at(1), "Hallo")]
@@ -382,7 +385,8 @@ async def test_a_lease_that_ran_out_on_the_third_attempt_fails_the_transcription
     finally:
         for step in steps:
             step.cancel()
-        await asyncio.gather(*steps, return_exceptions=True)
+        async with asyncio.timeout(5):
+            await asyncio.gather(*steps, return_exceptions=True)
     assert stand.row(meeting_id)[:2] == ("failed", 3)
 
 
@@ -405,7 +409,8 @@ async def test_postgresql_not_answering_at_the_end_queues_the_transcription_agai
             )
             assert recognizer.hold is not None
             recognizer.hold.set()
-            await step
+            async with asyncio.timeout(5):
+                await step
     assert stand.row(meeting_id)[:2] == ("processing", 1)
 
     stand.clock.advance(PACE.lease)
@@ -467,7 +472,8 @@ async def test_a_renewal_postgresql_does_not_answer_is_tried_again_on_the_next_r
 
         assert recognizer.hold is not None
         recognizer.hold.set()
-        await step
+        async with asyncio.timeout(5):
+            await step
     assert stand.row(meeting_id)[:2] == ("done", 1)
     assert warnings_of(logs) == ["the lease was not renewed: the transcriptions did not answer"]
 
@@ -630,7 +636,8 @@ async def test_two_workers_claim_two_transcriptions_and_neither_waits_on_the_oth
         for recognizer in (first, second):
             assert recognizer.hold is not None
             recognizer.hold.set()
-        await asyncio.gather(*steps)
+        async with asyncio.timeout(5):
+            await asyncio.gather(*steps)
 
     assert [stand.row(meeting)[0] for meeting in meetings] == ["done", "done"]
 
@@ -676,7 +683,8 @@ async def test_a_worker_stopped_after_its_claim_was_lost_leaves_the_next_claim_a
 
             assert next_worker.hold is not None
             next_worker.hold.set()
-            await next_step
+            async with asyncio.timeout(5):
+                await next_step
     assert stand.row(meeting_id)[:2] == ("done", 2)
     assert "the transcription was not given back: it is put back once its lease runs out" in (
         warnings_of(logs)
@@ -733,7 +741,8 @@ async def test_an_idle_worker_claims_what_is_queued_once_it_has_waited(stand: St
         stand.clock.advance(PACE.idle)
         await stand.clock.until_slept(PACE.idle, times=2)
         stop.set()
-        await running_worker
+        async with asyncio.timeout(5):
+            await running_worker
 
     assert stand.row(meeting_id)[0] == "done"
 
@@ -776,6 +785,7 @@ async def test_the_metrics_count_a_transcription_failed_by_its_lease(stand: Stan
     finally:
         for step in steps:
             step.cancel()
-        await asyncio.gather(*steps, return_exceptions=True)
+        async with asyncio.timeout(5):
+            await asyncio.gather(*steps, return_exceptions=True)
 
     assert sample(registry, "transcript_transcriptions_finished_total", {"status": "failed"}) == 1
