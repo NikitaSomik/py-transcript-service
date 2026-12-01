@@ -9,6 +9,7 @@ import pytest
 from tests.monolith import FakeMonolith, a_workspace_id
 from transcript.domain.access import AccessUnknownError, MemberAccess, Permission
 from transcript.domain.recording import UserId
+from transcript.logs import REQUEST_ID
 from transcript.monolith.access import MonolithAccess
 
 pytestmark = pytest.mark.anyio
@@ -175,3 +176,29 @@ async def test_a_monolith_that_does_not_answer_in_time_leaves_the_access_unknown
 
     assert unknown.value.cause == f"no answer within {ANSWERS_WITHIN}s"
     assert unknown.value.waited_seconds >= ANSWERS_WITHIN
+
+
+async def test_the_id_of_the_request_being_handled_is_sent_to_the_monolith(
+    monolith: FakeMonolith, client: httpx.AsyncClient
+) -> None:
+    monolith.answers_permissions("view")
+
+    bound = REQUEST_ID.set("8d0e5c1f")
+    try:
+        await access_of(monolith.url, client).of_member(a_workspace_id(), USER)
+    finally:
+        REQUEST_ID.reset(bound)
+
+    [asked] = monolith.asked
+    assert asked.headers["X-Request-Id"] == "8d0e5c1f"
+
+
+async def test_no_request_id_is_sent_when_no_request_is_being_handled(
+    monolith: FakeMonolith, client: httpx.AsyncClient
+) -> None:
+    monolith.answers_permissions("view")
+
+    await access_of(monolith.url, client).of_member(a_workspace_id(), USER)
+
+    [asked] = monolith.asked
+    assert "X-Request-Id" not in asked.headers

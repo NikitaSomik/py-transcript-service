@@ -5,6 +5,7 @@ import io
 import json
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from http import HTTPStatus
 
@@ -630,3 +631,78 @@ async def test_the_phrases_are_read_once_the_monolith_allows_view(
         "refused: PostgreSQL did not answer for the transcript",
         "read the transcript",
     )
+
+
+async def test_two_reads_of_a_member_make_one_call_to_the_monolith(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    monolith.answers_permissions("view")
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        first = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+        second = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+        metrics = await client.get("/metrics")
+
+    assert (first.status_code, second.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+    assert len(monolith.asked) == 1
+    assert "transcript_access_hits_total 1.0" in metrics.text
+    assert "transcript_access_misses_total 1.0" in metrics.text
+    assert "transcript_access_misses_unanswered_total 0.0" in metrics.text
+
+
+async def test_a_read_after_the_monolith_failed_on_a_miss_asks_it_again(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        monolith.answers(HTTPStatus.INTERNAL_SERVER_ERROR, {"permissions": ["view"]})
+        refused = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+        monolith.answers_permissions("view")
+        read = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+        metrics = await client.get("/metrics")
+
+    assert refused.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert read.status_code == HTTPStatus.OK
+    assert len(monolith.asked) == 2
+    assert "transcript_access_misses_unanswered_total 1.0" in metrics.text
+
+
+async def test_a_kept_answer_lets_a_read_through_after_the_monolith_stops(
+    migrated_database: str, s3_up: str
+) -> None:
+    meeting_id = uuid.uuid4()
+    with ExitStack() as running_monolith:
+        monolith = running_monolith.enter_context(FakeMonolith())
+        monolith.answers_permissions("view")
+        transcript = Transcript(
+            database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url
+        )
+        async with transcript as client:
+            await handed_over(client, transcript, meeting_id)
+            before = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+            running_monolith.close()
+            after = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+            another_user = await client.get(path_of(meeting_id), headers=signed_in_as(UserId(8)))
+
+    assert (before.status_code, after.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+    assert another_user.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+
+
+async def test_the_call_to_the_monolith_carries_the_reads_request_id(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    monolith.answers_permissions("view")
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        await client.get(
+            path_of(meeting_id), headers={**signed_in_as(USER), "X-Request-Id": "8d0e5c1f"}
+        )
+
+    [asked] = monolith.asked
+    assert asked.headers["X-Request-Id"] == "8d0e5c1f"

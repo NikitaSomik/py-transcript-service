@@ -68,7 +68,9 @@ Python runs on the host through [uv](https://docs.astral.sh/uv/), at the version
 
 - Transcript owns transcripts only. Who a user is and what they may do in a workspace
   belong to the monolith; Transcript refers to users, workspaces and meetings by id and
-  keeps no copy of them.
+  keeps no copy of them in its database. It keeps a member's access in memory for up to 5
+  minutes and, once signals are built, forgets it on the monolith's signal
+  ([0012](docs/adr/0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
 - Audio comes only from Meet, handed over on `POST /internal/v1/recordings` with a service
   token, once per meeting; the same meeting again changes nothing
   ([0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md)).

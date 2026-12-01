@@ -56,9 +56,11 @@ silently.
 - Users, workspaces and meetings are ids; no table copies them.
 - Who the user is comes from a verified access token or from a message the monolith or Meet
   signed or sent on a trusted channel, never from a body, a path or a header alone.
-- What a user may do is asked of the monolith, as the ADRs say; nothing caches a permission
-  beyond what they allow. The monolith not answering, answering late or answering something
-  unexpected is a refusal (`503` or a retry), never a permission. The call has a timeout.
+- What a user may do is asked of the monolith, or taken from `transcript.accesscache`
+  within monolith 0043's lifetimes (5 minutes for a member, 30 seconds for a refusal);
+  nothing else keeps a permission, and a failure is never kept. The monolith not answering,
+  answering late or answering something unexpected is a refusal (`503` or a retry), never a
+  permission. The call has a timeout.
 
 **Access** (monolith's 0011, 0022)
 - Code asks for a permission, never for a role.
