@@ -89,8 +89,8 @@ the most speech.
 | Every track recognized, silent ones included | `done`; with every track silent, no phrases |
 | A file missing, one that cannot be decoded, a track over 240 minutes or its size in bytes | `failed` at once |
 | The S3 storage does not answer | `queued` again, its next attempt due after about 30 s, then 2 min; `failed` on the third attempt |
-| An error nothing expects, such as a bug in the model | Logged with its traceback; `queued` again after the same wait, `failed` on the third attempt; the worker goes on |
-| PostgreSQL does not answer, or the worker is killed | Its lease runs out and the next round puts it back: `queued` after the same wait, or `failed` on the third attempt |
+| An error nothing expects, such as a bug in the model | Logged with its traceback; `queued` again, its next attempt due after the same wait, `failed` on the third attempt; the worker goes on |
+| PostgreSQL does not answer, or the worker is killed | Its lease runs out and the next round puts it back: `queued` again, its next attempt due after the same wait, or `failed` on the third attempt |
 | The worker is stopped by `SIGTERM` | It stops recognizing after the segment it is on and gives the transcription back: `queued`, claimed again at once, the attempt not counted |
 
 A worker whose lease ran out while it still worked writes nothing: every write names its
