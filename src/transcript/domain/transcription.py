@@ -8,12 +8,13 @@ from uuid import UUID, uuid4
 from transcript.domain.phrase import Phrase
 from transcript.domain.recording import Language, Recording
 
-MOST_ATTEMPTS = 3
-"""A transcription is tried this many times in all; a failure of the last attempt is final."""
-
 WAITS_BEFORE_NEXT_ATTEMPT = (timedelta(seconds=30), timedelta(minutes=2))
 """How long a transcription waits after its first and its second failed attempt, sized to
 a restart of the S3 storage or a short break of the network."""
+
+MOST_ATTEMPTS = len(WAITS_BEFORE_NEXT_ATTEMPT) + 1
+"""A transcription is tried this many times in all: once, then once after each wait; a
+failure of the last attempt is final."""
 
 WAIT_SPREAD = 0.2
 """Each wait is longer or shorter by up to this share, so that transcriptions that failed
@@ -225,7 +226,8 @@ class Transcription:
             status=TranscriptionStatus.QUEUED,
             attempts=self.attempts,
             claim=None,
-            next_attempt_due_at=now + wait_before_next_attempt(self._id, attempts=self.attempts),
+            next_attempt_due_at=now
+            + wait_before_next_attempt(self._id, after_attempt=self.attempts),
         )
 
     def lease_ran_out(self, *, now: datetime) -> None:
@@ -261,9 +263,9 @@ class Transcription:
         return claim
 
 
-def wait_before_next_attempt(transcription_id: UUID, *, attempts: int) -> timedelta:
-    """The wait after the transcription's failed attempt number `attempts`, spread by its
-    id: the same transcription waits the same, two transcriptions differ."""
-    drawn = hashlib.sha256(f"{transcription_id}:{attempts}".encode()).digest()
+def wait_before_next_attempt(transcription_id: UUID, *, after_attempt: int) -> timedelta:
+    """Spread by the transcription's id: the same transcription waits the same, two
+    transcriptions differ."""
+    drawn = hashlib.sha256(f"{transcription_id}:{after_attempt}".encode()).digest()
     share = int.from_bytes(drawn[:8]) / 2**64
-    return WAITS_BEFORE_NEXT_ATTEMPT[attempts - 1] * (1 + WAIT_SPREAD * (2 * share - 1))
+    return WAITS_BEFORE_NEXT_ATTEMPT[after_attempt - 1] * (1 + WAIT_SPREAD * (2 * share - 1))

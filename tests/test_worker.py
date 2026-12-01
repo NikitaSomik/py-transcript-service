@@ -21,6 +21,7 @@ from tests.running import (
 )
 from transcript.domain.recording import Language, Recording, Track, UserId
 from transcript.domain.take_recording import TakeRecording
+from transcript.domain.transcription import MOST_ATTEMPTS
 from transcript.metrics import new_registry
 from transcript.postgres.database import Pool, new_pool
 from transcript.postgres.transcriptions import PostgreSQLTranscriptions
@@ -165,6 +166,15 @@ def track(user_id: int, key: str, *, started_after_seconds: float = 0) -> Track:
 
 def at(seconds: float) -> datetime:
     return MEETING_STARTED + timedelta(seconds=seconds)
+
+
+def logged_by_the_use_case(logs: io.StringIO, level: str) -> list[dict[str, object]]:
+    lines = [json.loads(line) for line in logs.getvalue().splitlines()]
+    return [
+        line
+        for line in lines
+        if line["logger"] == "transcript.domain.transcribe_recording" and line["level"] == level
+    ]
 
 
 def logged_by_the_worker(logs: io.StringIO, level: str) -> list[dict[str, object]]:
@@ -590,6 +600,9 @@ async def test_an_unexpected_error_queues_the_transcription_again_and_is_logged(
         "transcription queued again: its attempt ended without an outcome",
         "an unexpected error",
     )
+    assert datetime.fromisoformat(str(queued_again["next_attempt_due_at"])) == (
+        stand.next_attempt_due_at(meeting_id)
+    )
 
 
 async def test_after_unexpected_errors_the_worker_goes_on_to_the_next_transcription(
@@ -883,6 +896,60 @@ async def test_a_transcription_the_s3_storage_did_not_answer_waits_before_its_ne
     assert await worker.claim_and_run_once()
     assert stand.row(meeting_id)[:2] == ("done", 2)
     assert stand.next_attempt_due_at(meeting_id) is None
+
+
+async def test_an_attempt_the_s3_storage_did_not_answer_logs_when_the_next_one_is_due(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech())
+    stand.audio.unavailable.add("a")
+    meeting_id = await stand.handed_over(track(7, "a"))
+
+    assert await stand.worker(recognizer).claim_and_run_once()
+
+    [failed] = logged_by_the_use_case(logs, "WARNING")
+    assert failed["message"] == "the attempt failed: the S3 storage did not answer"
+    assert datetime.fromisoformat(str(failed["next_attempt_due_at"])) == (
+        stand.next_attempt_due_at(meeting_id)
+    )
+
+
+async def test_the_last_attempt_the_s3_storage_did_not_answer_logs_no_next_one(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech())
+    stand.audio.unavailable.add("a")
+    meeting_id = await stand.handed_over(track(7, "a"))
+    worker = stand.worker(recognizer)
+    for _ in range(MOST_ATTEMPTS - 1):
+        assert await worker.claim_and_run_once()
+        stand.until_the_next_attempt_is_due(meeting_id)
+
+    assert await worker.claim_and_run_once()
+
+    *_, last = logged_by_the_use_case(logs, "WARNING")
+    assert last["status"] == "failed"
+    assert "next_attempt_due_at" not in last
+
+
+async def test_the_last_attempt_an_unexpected_error_failed_logs_no_next_one(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech(breaks_with=A_BUG))
+    meeting_id = await stand.handed_over(track(7, "a"))
+    worker = stand.worker(recognizer)
+    for _ in range(MOST_ATTEMPTS - 1):
+        assert await worker.claim_and_run_once()
+        stand.until_the_next_attempt_is_due(meeting_id)
+
+    assert await worker.claim_and_run_once()
+
+    *_, last = logged_by_the_worker(logs, "WARNING")
+    assert last["message"] == "transcription failed: its last attempt ended without an outcome"
+    assert "next_attempt_due_at" not in last
 
 
 async def test_a_newer_transcription_is_claimed_while_an_older_one_waits(stand: Stand) -> None:

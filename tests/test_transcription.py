@@ -363,15 +363,16 @@ def test_a_failure_of_the_last_attempt_leaves_no_attempt_due() -> None:
     assert transcription.next_attempt_due_at is None
 
 
-def test_a_lease_that_ran_out_makes_the_next_attempt_wait_from_when_it_ran_out() -> None:
+def test_a_lease_that_ran_out_makes_the_next_attempt_wait_from_when_it_is_put_back() -> None:
     transcription = a_claimed_transcription()
+    put_back_at = NOW + LEASE + timedelta(minutes=5)
 
-    transcription.lease_ran_out(now=NOW + LEASE)
+    transcription.lease_ran_out(now=put_back_at)
 
     due_at = transcription.next_attempt_due_at
     assert due_at is not None
     shortest, longest = within_the_spread_of(timedelta(seconds=30))
-    assert NOW + LEASE + shortest <= due_at <= NOW + LEASE + longest
+    assert put_back_at + shortest <= due_at <= put_back_at + longest
 
 
 def test_a_new_transcription_may_be_claimed_at_once() -> None:
@@ -413,7 +414,7 @@ def test_a_transcription_is_claimed_once_its_next_attempt_is_due() -> None:
 
 def test_transcriptions_that_fail_together_spread_their_next_attempts() -> None:
     waits = {
-        wait_before_next_attempt(uuid.UUID(int=index * 7919 << 64), attempts=1)
+        wait_before_next_attempt(uuid.UUID(int=index * 7919 << 64), after_attempt=1)
         for index in range(200)
     }
 
@@ -425,8 +426,8 @@ def test_transcriptions_that_fail_together_spread_their_next_attempts() -> None:
 def test_one_transcription_waits_the_same_whenever_its_wait_is_asked() -> None:
     transcription_id = uuid.uuid4()
 
-    assert wait_before_next_attempt(transcription_id, attempts=2) == wait_before_next_attempt(
-        transcription_id, attempts=2
+    assert wait_before_next_attempt(transcription_id, after_attempt=2) == wait_before_next_attempt(
+        transcription_id, after_attempt=2
     )
 
 

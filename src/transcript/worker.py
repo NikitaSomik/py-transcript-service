@@ -307,7 +307,8 @@ class Worker:
             )
             return
         logger.warning(
-            "transcription queued again: its attempt ended without an outcome", extra=log
+            "transcription queued again: its attempt ended without an outcome",
+            extra={**log, "next_attempt_due_at": transcription.next_attempt_due_at},
         )
 
 

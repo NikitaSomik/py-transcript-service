@@ -69,5 +69,11 @@ beside the first. Transcript already keeps its data in PostgreSQL.
   same command, with nothing to change.
 - A worker killed without its signal costs an attempt and a lease of waiting; one stopped by
   `SIGTERM` costs neither.
+  *Extended on 2026-12-01, in ticket 042: the killed worker's transcription also waits
+  before its next attempt, 30 s or 2 min from when it is put back.*
 - Revisit when transcriptions wait in `queued` longer than they take to run, or when a
   second kind of job appears.
+  *Extended on 2026-12-01, in ticket 042: a transcription waiting for its next attempt to
+  be due is not counted in that wait. Revisit the waits when a transcription is `failed` on
+  the S3 storage in the logs while the storage was back within minutes; each failed attempt
+  logs when the next one is due.*

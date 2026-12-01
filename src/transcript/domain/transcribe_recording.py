@@ -248,6 +248,8 @@ class TranscribeRecording:
             level, message = logging.INFO, "transcription done"
             log["phrases"] = len(transcription.phrases)
         await self._transcriptions.save(transcription, claimed_as=claim)
+        if transcription.status is TranscriptionStatus.QUEUED:
+            log["next_attempt_due_at"] = transcription.next_attempt_due_at
         logger.log(
             level,
             message,
