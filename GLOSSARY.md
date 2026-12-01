@@ -14,7 +14,8 @@ and are not redefined here.
 
 **Access**:
 The monolith's answer about one member in one workspace: their permissions there.
-Transcript keeps it in memory for minutes and forgets it on the monolith's signal.
+Transcript keeps it in memory for up to 5 minutes; once signals are built, it also forgets
+it on the monolith's signal.
 _Avoid_: authorisation, rights, session
 
 **Signal (to forget)**:
