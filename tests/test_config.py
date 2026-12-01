@@ -194,7 +194,13 @@ def test_the_worker_names_every_missing_variable_at_once() -> None:
         pytest.param("LEASE_SECONDS", "0", id="lease of nothing"),
         pytest.param("LEASE_SECONDS", "²", id="lease a superscript digit"),
         pytest.param("LEASE_SECONDS", "9" * 20, id="lease past what time can count"),
+        pytest.param("LEASE_SECONDS", "9" * 4301, id="lease longer than int reads"),
         pytest.param("METRICS_LISTEN_ADDR", "127.0.0.1:²", id="metrics port a superscript digit"),
+        pytest.param(
+            "METRICS_LISTEN_ADDR",
+            "127.0.0.1:" + "9" * 4301,
+            id="metrics port longer than int reads",
+        ),
         pytest.param("LEASE_RENEWED_EVERY_SECONDS", "-60", id="renewal below zero"),
         pytest.param("LEASE_RENEWED_EVERY_SECONDS", "300", id="renewal as long as the lease"),
     ],

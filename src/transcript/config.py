@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 HIGHEST_PORT = 65535
 _COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
+_MOST_DIGITS = 18
 
 
 class ConfigurationError(Exception):
@@ -169,8 +170,10 @@ def _seconds(name: str, text: str) -> timedelta:
 
 
 def _is_whole_number(text: str) -> bool:
-    """Digits 0 to 9 only: `isdigit` alone also takes "²", which `int` refuses."""
-    return text.isascii() and text.isdigit()
+    """Digits 0 to 9 only: `isdigit` alone also takes "²", which `int` refuses. At most
+    `_MOST_DIGITS`, far past any port or duration, so that `int` never meets a text longer
+    than it reads."""
+    return text.isascii() and text.isdigit() and len(text) <= _MOST_DIGITS
 
 
 def _commit_hash(name: str, text: str) -> str:
