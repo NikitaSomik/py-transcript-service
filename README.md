@@ -27,7 +27,7 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | What happens to the audio? | Read through `AudioStore`, deleted once the transcription is final; a deletion that fails is done later by the worker | [0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) |
 | Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith with Transcript's own token; the access token verified with the monolith's public key, RS256 only; `404` out of reach, `503` when the monolith is down; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md) |
 | What serves the API? | FastAPI on uvicorn, with the monolith's JSON:API responses | [0008](docs/adr/0008-the-http-api-is-served-by-fastapi.md) |
-| How is it watched? | `/metrics` pulled by Prometheus from the API and the worker, JSON logs on standard output, `/health` and `/ready` | [0009](docs/adr/0009-transcript-exposes-prometheus-metrics-and-json-logs.md) |
+| How is it watched? | `/metrics` pulled by Prometheus from the API and the worker, JSON logs on standard output that carry ids, never what people said, `/health` and `/ready` | [0009](docs/adr/0009-transcript-exposes-prometheus-metrics-and-json-logs.md) |
 | How does the schema change? | SQL files shipped in the package, applied in order by `transcript migrate`, forward only | [0010](docs/adr/0010-migrations-are-sql-files-applied-by-transcripts-own-command.md) |
 
 The words are in the [glossary](GLOSSARY.md).

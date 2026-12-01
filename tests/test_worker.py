@@ -584,6 +584,40 @@ async def test_after_unexpected_errors_the_worker_goes_on_to_the_next_transcript
     assert sample(registry, "transcript_transcriptions_finished_total", {"status": "failed"}) == 1
 
 
+async def test_a_refusal_of_postgresql_is_logged_without_the_text_of_the_phrases(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech(phrases=((2.0, 1.0, "Geheimnis von Frau Müller"),)))
+    meeting_id = await stand.handed_over(track(7, "a"))
+
+    assert await stand.worker(recognizer).claim_and_run_once()
+
+    assert stand.row(meeting_id)[:2] == ("queued", 1)
+    [error] = logged_by_the_worker(logs, "ERROR")
+    assert "Geheimnis" not in logs.getvalue()
+    assert (
+        "PostgreSQL refused it with CheckViolation (23514) on table transcription_phrases,"
+        " constraint transcription_phrases_check"
+    ) in str(error["exception"])
+
+
+async def test_an_error_of_psycopg_itself_is_logged_with_its_message(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech(phrases=((1.0, 2.0, "Frau Müller\x00"),)))
+    meeting_id = await stand.handed_over(track(7, "a"))
+
+    assert await stand.worker(recognizer).claim_and_run_once()
+
+    assert stand.row(meeting_id)[:2] == ("queued", 1)
+    [error] = logged_by_the_worker(logs, "ERROR")
+    assert "DataError: PostgreSQL text fields cannot contain NUL (0x00) bytes" in str(
+        error["exception"]
+    )
+
+
 async def test_a_failed_attempt_postgresql_does_not_record_is_left_to_the_lease(
     stand: Stand, logs: io.StringIO
 ) -> None:

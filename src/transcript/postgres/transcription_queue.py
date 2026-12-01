@@ -44,6 +44,28 @@ class _TrackRow:
     started_at: datetime
 
 
+class PostgreSQLRefusedError(Exception):
+    """PostgreSQL refused a statement for a reason other than not answering. It names the
+    refusal and where it struck, never the values: PostgreSQL's own message and its DETAIL
+    can quote the row, a phrase's text among it."""
+
+    def __init__(self, *, operation: str, refusal: psycopg.Error) -> None:
+        diagnosis = refusal.diag
+        struck = [
+            f"{name} {value}"
+            for name, value in (
+                ("table", diagnosis.table_name),
+                ("column", diagnosis.column_name),
+                ("constraint", diagnosis.constraint_name),
+            )
+            if value is not None
+        ]
+        refused = f"{type(refusal).__name__} ({refusal.sqlstate})"
+        if struck:
+            refused = f"{refused} on {', '.join(struck)}"
+        super().__init__(f"{operation}: PostgreSQL refused it with {refused}")
+
+
 _SELECT_TRANSCRIPTIONS = sql.SQL(
     "SELECT id, meeting_id, workspace_id, language, status, attempts, claim_id,"
     " lease_expires_at, created_at FROM transcriptions"
@@ -164,6 +186,13 @@ class PostgreSQLTranscriptionQueue:
                 waited_seconds=time.perf_counter() - started,
                 cause=f"{type(error).__name__}: {error}",
             ) from error
+        except psycopg.Error as refusal:
+            # An error without a SQLSTATE is psycopg's own and quotes no row: kept whole.
+            if refusal.sqlstate is None:
+                raise
+            # Not `from refusal`: the log would print its message and DETAIL, which can
+            # quote a phrase's text.
+            raise PostgreSQLRefusedError(operation=operation, refusal=refusal) from None
 
     async def _rows(
         self, cursor: AsyncCursor[TupleRow], query: sql.Composed, params: tuple[object, ...]
