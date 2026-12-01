@@ -122,8 +122,9 @@ class FakeClock:
             self._sleepers = [(at, f) for at, f in self._sleepers if f is not wakes]
 
     async def until_slept(self, duration: timedelta, *, times: int) -> None:
-        """Return once someone has fallen asleep for `duration` this many times in all."""
-        async with self._fell_asleep:
+        """Return once someone has fallen asleep for `duration` this many times in all; fail
+        after five seconds of the event loop's time otherwise."""
+        async with asyncio.timeout(5), self._fell_asleep:
             await self._fell_asleep.wait_for(lambda: self.sleeps.count(duration) >= times)
 
     def advance(self, duration: timedelta) -> None:
