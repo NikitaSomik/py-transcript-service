@@ -157,14 +157,14 @@ async def _run_worker(config: WorkerConfig, stop: asyncio.Event) -> None:
     )
     if stop.is_set():
         return
+    clock = SystemClock()
+    registry = new_registry()
     s3_client = new_s3_client(
         config.s3_url,
         region=config.s3_region,
         credentials=config.s3_credentials,
         answers_within=S3_ANSWERS_WITHIN_SECONDS,
     )
-    clock = SystemClock()
-    registry = new_registry()
     with contextlib.closing(s3_client):
         async with new_pool(config.database_url) as pool:
             transcriptions = PostgreSQLTranscriptionQueue(
