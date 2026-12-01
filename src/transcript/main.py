@@ -1,9 +1,12 @@
 import asyncio
+import contextlib
+import functools
 import logging
 import os
 import sys
 import time
 from collections.abc import Mapping, Sequence
+from datetime import timedelta
 
 import httpx
 import uvicorn
@@ -13,12 +16,14 @@ from transcript.accesstoken.verifier import AccessTokenVerifier
 from transcript.config import (
     ApiConfig,
     ConfigurationError,
+    WorkerConfig,
     api_config,
     database_url,
     worker_config,
 )
 from transcript.domain.read_transcript import ReadTranscript
 from transcript.domain.take_recording import TakeRecording
+from transcript.domain.transcribe_recording import TranscribeRecording
 from transcript.http.app import create_app
 from transcript.http.recordings import recordings_router
 from transcript.http.transcripts import transcripts_router
@@ -27,10 +32,20 @@ from transcript.metrics import new_registry
 from transcript.monolith.access import MonolithAccess
 from transcript.postgres.database import PostgreSQL, new_pool
 from transcript.postgres.migrate import apply_migrations, packaged_migrations
+from transcript.postgres.transcription_queue import PostgreSQLTranscriptionQueue
 from transcript.postgres.transcriptions import PostgreSQLTranscriptions
 from transcript.postgres.transcripts import PostgreSQLTranscripts
+from transcript.s3.audio_store import S3AudioStore, new_s3_client
 from transcript.s3.endpoint import S3Endpoint
-from transcript.worker import run_worker_until_signalled
+from transcript.whisper.recognizer import WhisperSpeechRecognizer
+from transcript.worker import (
+    Pace,
+    SystemClock,
+    Worker,
+    WorkerMetrics,
+    run_until_signalled,
+    run_worker,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +58,14 @@ POSTGRESQL_ANSWERS_WITHIN_SECONDS = 2.0
 # A reader waits on the monolith; past this the read is answered 503, never guessed.
 MONOLITH_ANSWERS_WITHIN_SECONDS = 2.0
 SWEEP_EXPIRED_ACCESS_EVERY_SECONDS = 60
+
+# A worker gives PostgreSQL longer than a hand-over gets: a save given up on throws away the
+# attempt's recognition, and nobody waits on the worker's answer.
+WORKER_POSTGRESQL_ANSWERS_WITHIN_SECONDS = 10.0
+
+# A worker with nothing queued looks again this often; a hand-over waits at most this long
+# before a worker claims it.
+WORKER_LOOKS_AGAIN_AFTER = timedelta(seconds=5)
 
 COMMANDS = "api, worker or migrate"
 
@@ -68,7 +91,7 @@ def run(command: Sequence[str], environ: Mapping[str, str]) -> None:
         case ["api"]:
             asyncio.run(_serve_api(api_config(environ)))
         case ["worker"]:
-            asyncio.run(run_worker_until_signalled(worker_config(environ)))
+            asyncio.run(run_until_signalled(functools.partial(_run_worker, worker_config(environ))))
         case ["migrate"]:
             applied = apply_migrations(database_url(environ), packaged_migrations())
             logger.info("the database is at the newest migration", extra={"applied": applied})
@@ -129,3 +152,50 @@ async def _serve_api(config: ApiConfig) -> None:
         )
         async with access.running(ticks_every(SWEEP_EXPIRED_ACCESS_EVERY_SECONDS)):
             await server.serve()
+
+
+async def _run_worker(config: WorkerConfig, stop: asyncio.Event) -> None:
+    logger.info(
+        "the worker loads its model",
+        extra={"model": config.whisper_model, "revision": config.whisper_model_revision},
+    )
+    recognizer = await asyncio.to_thread(
+        WhisperSpeechRecognizer.loaded,
+        config.whisper_model,
+        revision=config.whisper_model_revision,
+        models_dir=config.whisper_models_dir,
+    )
+    if stop.is_set():
+        return
+    clock = SystemClock()
+    registry = new_registry()
+    s3_client = new_s3_client(
+        config.s3_url,
+        region=config.s3_region,
+        credentials=config.s3_credentials,
+        answers_within=S3_ANSWERS_WITHIN_SECONDS,
+    )
+    with contextlib.closing(s3_client):
+        async with new_pool(config.database_url) as pool:
+            transcriptions = PostgreSQLTranscriptionQueue(
+                pool, answers_within=WORKER_POSTGRESQL_ANSWERS_WITHIN_SECONDS
+            )
+            worker = Worker(
+                transcriptions=transcriptions,
+                transcribe=TranscribeRecording(
+                    transcriptions=transcriptions,
+                    audio_store=S3AudioStore(s3_client, bucket=config.s3_bucket),
+                    recognizer=recognizer,
+                    clock=clock,
+                ),
+                clock=clock,
+                pace=Pace(
+                    lease=config.lease,
+                    renew_every=config.lease_renewed_every,
+                    idle=WORKER_LOOKS_AGAIN_AFTER,
+                ),
+                metrics=WorkerMetrics(registry),
+            )
+            await run_worker(
+                worker, metrics_listen=config.metrics_listen, registry=registry, stop=stop
+            )

@@ -11,3 +11,4 @@ __pycache__/
 /.claude/plans/
 /.claude/tickets/
 /.claude/settings.local.json
+/.cache/

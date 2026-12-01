@@ -21,6 +21,11 @@ worker is where the time goes.
   per minute of audio, transcriptions waiting in `queued`.
 - **Logs are JSON lines on standard output**, one per event, with the request's
   `X-Request-Id` or the transcription's id; a log collector reads them from Docker.
+  *Extended on 2026-12-01, in ticket 024: a log line carries ids, never what people said.
+  An error has its kind and its stack. The worker, which writes the phrases, logs a refusal
+  of PostgreSQL by its SQLSTATE, table, column and constraint, without PostgreSQL's message,
+  whose DETAIL can quote the row, a phrase's text among it; the API writes no phrase. The row is read in the database, by its id. An error
+  tracker added later scrubs by the same rule.*
 - **`/health` says the process is up; `/ready` also checks PostgreSQL and the S3 storage.** Neither
   is routed by nginx from outside.
 - Transcript knows nothing of the stack: when the stack arrives, it only adds the scrape

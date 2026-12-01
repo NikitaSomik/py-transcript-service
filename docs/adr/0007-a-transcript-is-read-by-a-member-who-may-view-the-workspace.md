@@ -26,6 +26,10 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
   monolith's meeting-access endpoint with its own service token (monolith 0040) and needs
   `view`. A meeting without a transcript, a workspace the user is not a member of and a
   user without `view` are all `404`.
+  *Extended on 2026-12-01, in ticket 024: the transcript's workspace is read first and the
+  phrases only once the monolith allows `view`, so a user out of reach costs no read of
+  them, and a slow read of them tells that user nothing. The leak through a monolith that
+  is down stands, as the Consequences say.*
 - **When the monolith does not answer, Transcript refuses with `503`**; it never guesses a
   permission.
 - **The status is read when the page loads.** Transcript pushes nothing and the page does
@@ -52,7 +56,7 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
 
 - Reading a transcript costs one call to the monolith, like reading a meeting in Meet.
   *Superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md): one call per member and workspace in five minutes.*
-- The transcript is found before the monolith is asked, since its workspace names whom
+- The transcript's workspace is found before the monolith is asked, since it names whom
   to ask: while the monolith is down, a meeting with a transcript answers `503` and one
   without answers `404`, and the two take different times. Meet reads a meeting the same
   way; what leaks is that a meeting id has a transcript, not what it says.

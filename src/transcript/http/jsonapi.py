@@ -236,6 +236,7 @@ async def _refuse_while_transcripts_are_unavailable(
     logger.warning(
         "refused: PostgreSQL did not answer for the transcript",
         extra={
+            "operation": error.operation,
             "meeting_id": error.meeting_id,
             "duration_ms": round(error.waited_seconds * 1000, 3),
             "error": error.cause,

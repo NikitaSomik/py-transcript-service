@@ -58,6 +58,27 @@ The job that turns a recording into a transcript: `queued`, `processing`, then `
 `failed`.
 _Avoid_: task, job (in code), transcript (for the job)
 
+**Attempt**:
+One run of a transcription by a worker, counted when it is claimed; the third that fails
+for a reason that may pass, or that nothing expects, leaves it `failed`. A transcription given back by a stopped
+worker does not count the attempt.
+_Avoid_: retry (for the count), try
+
+**Claim**:
+A worker's hold on a `processing` transcription, with an id every write of it names, and a
+lease. A claim that no longer holds its transcription writes nothing.
+_Avoid_: lock (for the claim), job
+
+**Lease**:
+How long a claim holds its transcription without being renewed; once it runs out, the
+transcription is put back and the attempt counts as failed.
+_Avoid_: timeout, heartbeat
+
+**Recognized by**:
+What recognized a transcript, recorded with it once it is `done`: the model, the revision
+of its weights and the engine that ran it.
+_Avoid_: model (for all three), version
+
 **S3 storage**:
 Where the recordings' files are written by LiveKit and read by Transcript, reached through
 the S3 API only; RustFS in development.

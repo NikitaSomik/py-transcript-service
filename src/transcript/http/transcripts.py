@@ -8,9 +8,10 @@ from fastapi.security import APIKeyCookie
 from pydantic import Field
 
 from transcript.accesstoken.verifier import AccessTokenVerifier, InvalidAccessTokenError
+from transcript.domain.phrase import Phrase
 from transcript.domain.read_transcript import ReadTranscript
 from transcript.domain.recording import Language, UserId
-from transcript.domain.transcript import Phrase, Transcript
+from transcript.domain.transcript import Transcript
 from transcript.domain.transcription import TranscriptionStatus
 from transcript.http.jsonapi import JsonApiObject, JsonApiResponse, error_documents
 

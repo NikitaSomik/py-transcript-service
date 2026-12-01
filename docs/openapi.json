@@ -1063,6 +1063,8 @@
         "type": "string",
         "enum": [
           "queued",
+          "processing",
+          "done",
           "failed"
         ],
         "title": "TranscriptionStatus"

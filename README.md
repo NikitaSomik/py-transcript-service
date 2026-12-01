@@ -21,13 +21,13 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | How is the code checked? | ruff, `mypy --strict`, a test that keeps the domain free of I/O, pytest and pip-audit, run on the host through uv, the same in `make verify` and CI | [0001](docs/adr/0001-the-code-is-checked-by-ruff-mypy-and-an-architecture-test-through-uv.md) |
 | Where does the audio come from? | From meetings only: Meet hands a recording over on `POST /internal/v1/recordings` with a token both hold, once the meeting has ended; the same meeting again changes nothing | [0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md) |
 | What is a transcript? | One per meeting; each participant's track recognized on its own, phrases named by who said them, with no way to delete one in v1: a request to delete is carried out by hand | [0003](docs/adr/0003-a-transcript-belongs-to-its-meeting.md) |
-| What recognizes speech? | faster-whisper, locally, behind `SpeechRecognizer`; the model's size chosen by a measurement | [0004](docs/adr/0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) |
-| How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease and three tries | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
+| What recognizes speech? | faster-whisper, locally, behind `SpeechRecognizer`; without a chosen language, the likeliest of English, German and Ukrainian; a track over 240 minutes refused before it is decoded, a file over their size before it is read; the model's size chosen by a measurement, its weights pinned to a revision, and each transcript recording what recognized it | [0004](docs/adr/0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) |
+| How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease it renews and three tries; a worker whose lease ran out writes nothing; a stopped worker gives its transcription back; an unexpected error fails the attempt, not the worker | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
 | Where is the audio kept? | In storage reached through the S3 API only; RustFS in development; `/ready` checks it with an anonymous request | [0011](docs/adr/0011-recordings-are-kept-in-s3-storage-run-by-rustfs-in-development.md) |
 | What happens to the audio? | Read through `AudioStore`, deleted once the transcription is final; a deletion that fails is done later by the worker | [0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) |
 | Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith with Transcript's own token and kept for up to 5 minutes (forgotten on its signal once signals are built); the access token verified with the monolith's public key, RS256 only; `404` out of reach, `503` when the monolith is down and nothing is kept; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md), [0012](docs/adr/0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
 | What serves the API? | FastAPI on uvicorn, with the monolith's JSON:API responses | [0008](docs/adr/0008-the-http-api-is-served-by-fastapi.md) |
-| How is it watched? | `/metrics` pulled by Prometheus from the API and the worker, JSON logs on standard output, `/health` and `/ready` | [0009](docs/adr/0009-transcript-exposes-prometheus-metrics-and-json-logs.md) |
+| How is it watched? | `/metrics` pulled by Prometheus from the API and the worker, JSON logs on standard output that carry ids, never what people said, `/health` and `/ready` | [0009](docs/adr/0009-transcript-exposes-prometheus-metrics-and-json-logs.md) |
 | How does the schema change? | SQL files shipped in the package, applied in order by `transcript migrate`, forward only | [0010](docs/adr/0010-migrations-are-sql-files-applied-by-transcripts-own-command.md) |
 
 The words are in the [glossary](GLOSSARY.md).
@@ -36,9 +36,8 @@ The words are in the [glossary](GLOSSARY.md).
 
 The API and the worker as two commands of one image, PostgreSQL with its migrations, and
 the S3 storage. The API answers `/health`, `/ready` and `/metrics`, takes the recordings
-Meet hands over and gives a meeting's transcript to its readers; the worker serves its own
-`/metrics` and claims nothing yet, so a transcript stays `queued`, or `failed` when no track
-was left.
+Meet hands over and gives a meeting's transcript to its readers; the worker transcribes
+each queued recording with faster-whisper and serves its own `/metrics`.
 Every log line is JSON on standard output, with the request's `X-Request-Id`.
 
 ### Taking a recording
@@ -69,6 +68,37 @@ refuses the way the monolith does, with a JSON:API error document:
 The body is read before the token is looked at, as FastAPI reads it before the checks of
 an endpoint: a body over 1 MiB or not JSON is `413` or `400` with or without the token.
 Its values are checked after the token.
+
+### Transcribing a recording
+
+The worker claims the oldest `queued` transcription with `FOR UPDATE SKIP LOCKED`, so two
+workers take two transcriptions and neither waits on the other. The claim marks it
+`processing`, counts an attempt and holds it for a lease (`LEASE_SECONDS`), which the
+worker renews every `LEASE_RENEWED_EVERY_SECONDS` while it works. For each track it reads
+the file from the S3 storage, refuses one larger than 240 minutes at 128 kbit/s before
+reading it and one longer than 240 minutes before decoding it, and
+recognizes it in the meeting's language or, with none, in the likeliest of English, German
+and Ukrainian. A phrase's start and end are the track's start plus their offsets; the
+phrases of all tracks, in the order they started, and `done` are written in one
+transaction. Without a chosen language the transcript takes the language of the track with
+the most speech.
+
+| What happens | What becomes of the transcription |
+|---|---|
+| Every track recognized, silent ones included | `done`; with every track silent, no phrases |
+| A file missing, one that cannot be decoded, a track over 240 minutes or its size in bytes | `failed` at once |
+| The S3 storage does not answer | `queued` again; `failed` on the third attempt |
+| An error nothing expects, such as a bug in the model | Logged with its traceback; `queued` again, `failed` on the third attempt; the worker goes on |
+| PostgreSQL does not answer, or the worker is killed | Its lease runs out and the next round puts it back: `queued`, or `failed` on the third attempt |
+| The worker is stopped by `SIGTERM` | It stops recognizing after the segment it is on and gives the transcription back: `queued`, the attempt not counted |
+
+A worker whose lease ran out while it still worked writes nothing: every write names its
+claim, and a claim that no longer holds the transcription is refused, so the phrases are
+written once. The worker's `/metrics` counts transcriptions by final status, the time from
+the hand-over to `done`, recognition seconds per minute of audio and the transcriptions
+`queued`. The model is downloaded from Hugging Face, at the revision `WHISPER_MODEL_REVISION`
+pins, into `WHISPER_MODELS_DIR` the first time the worker starts; compose keeps it in a
+volume. Each transcript records the model, the revision and the engine that recognized it.
 
 ### Reading a transcript
 
@@ -116,7 +146,7 @@ The image has one entrypoint, `transcript`, with a command:
 | Command | Does | Variables |
 |---|---|---|
 | `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials), `RECORDINGS_TOKEN` (the token Meet presents, a secret), `ACCESS_TOKEN_PUBLIC_KEY` (the monolith's public key for access tokens, the key itself in PEM, not a path), `MONOLITH_URL` (where its internal endpoints answer, `http://…`, no credentials), `TRANSCRIPT_SERVICE_TOKEN` (what Transcript presents there, a secret the monolith holds under the same name) |
-| `transcript worker` | Runs the worker and serves its `/metrics` | `METRICS_LISTEN_ADDR` (`host:port`) |
+| `transcript worker` | Runs the worker and serves its `/metrics` | `METRICS_LISTEN_ADDR` (`host:port`), `DATABASE_URL`, `S3_URL`, `S3_BUCKET` (where Meet's Egress writes the tracks), `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (the bucket's keys, the second a secret), `WHISPER_MODEL` (the model's size, such as `tiny`), `WHISPER_MODEL_REVISION` (the commit of its weights on Hugging Face, 40 hex digits), `WHISPER_MODELS_DIR` (where the model is kept), `LEASE_SECONDS` and `LEASE_RENEWED_EVERY_SECONDS` (whole seconds, the lease a day at most, the renewal less than half the lease) |
 | `transcript migrate` | Applies the SQL files of `src/transcript/postgres/migrations/` the database lacks, in order | `DATABASE_URL` |
 
 Every variable is required; a missing or malformed one stops the process with its name.
@@ -132,8 +162,12 @@ this repository:
   echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../symfony-todo-app/config/jwt/public.pem)\""
   echo "TRANSCRIPT_SERVICE_TOKEN=$(grep '^TRANSCRIPT_SERVICE_TOKEN=' ../symfony-todo-app/.env.local | cut -d= -f2-)"
   echo "MONOLITH_URL=http://nginx:8080"
+  echo "S3_ACCESS_KEY_ID=transcript"
+  echo "S3_SECRET_ACCESS_KEY=transcript-secret"
 } >> .env.local
 ```
+
+The S3 keys above are RustFS's in `compose.yaml`, for development only.
 
 `MONOLITH_URL` is the port of the monolith's nginx that answers its internal endpoints.
 Plain `http://` is meant only for a network the services share and nobody else reaches,
