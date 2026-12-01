@@ -28,6 +28,10 @@ from transcript.s3.endpoint import S3Endpoint
 from transcript.worker import Pace, Worker, WorkerMetrics
 
 ANSWERS_WITHIN_IN_TESTS = 0.5
+# A wait a healthy PostgreSQL never misses, even on a busy CI runner: a worker with the short
+# one gave up on a claim PostgreSQL had already committed. A test of a silent PostgreSQL
+# passes ANSWERS_WITHIN_IN_TESTS instead, to sit through less.
+ALWAYS_ANSWERS_WITHIN = 5.0
 # `.invalid` never resolves (RFC 6761): an app that is not meant to ask the monolith cannot.
 UNREACHABLE_MONOLITH = "http://monolith.invalid"
 ACCESS_TOKEN_LIVES_SECONDS = 15 * 60
@@ -139,9 +143,10 @@ def worker_of(
     *,
     pace: Pace = PACE,
     registry: CollectorRegistry | None = None,
+    postgresql_answers_within: float = ALWAYS_ANSWERS_WITHIN,
 ) -> Worker:
     """The real worker on the real PostgreSQL, with the ports it is given."""
-    queue = PostgreSQLTranscriptionQueue(pool, answers_within=ANSWERS_WITHIN_IN_TESTS)
+    queue = PostgreSQLTranscriptionQueue(pool, answers_within=postgresql_answers_within)
     return Worker(
         transcriptions=queue,
         transcribe=TranscribeRecording(

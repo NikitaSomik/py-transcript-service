@@ -12,7 +12,13 @@ import pytest
 from prometheus_client import CollectorRegistry
 
 from tests.fakes import FakeAudioStore, FakeClock, FakeSpeechRecognizer, Speech
-from tests.running import ANSWERS_WITHIN_IN_TESTS, PACE, WorkerPorts, worker_of
+from tests.running import (
+    ALWAYS_ANSWERS_WITHIN,
+    ANSWERS_WITHIN_IN_TESTS,
+    PACE,
+    WorkerPorts,
+    worker_of,
+)
 from transcript.domain.recording import Language, Recording, Track, UserId
 from transcript.domain.take_recording import TakeRecording
 from transcript.metrics import new_registry
@@ -44,12 +50,14 @@ class Stand:
         *,
         pace: Pace = PACE,
         registry: CollectorRegistry | None = None,
+        postgresql_answers_within: float = ALWAYS_ANSWERS_WITHIN,
     ) -> Worker:
         return worker_of(
             self.pool,
             WorkerPorts(audio_store=self.audio, recognizer=recognizer, clock=self.clock),
             pace=pace,
             registry=registry,
+            postgresql_answers_within=postgresql_answers_within,
         )
 
     def has(self, recognizer: FakeSpeechRecognizer, key: str, speech: Speech) -> None:
@@ -383,7 +391,11 @@ async def test_postgresql_not_answering_at_the_end_queues_the_transcription_agai
     recognizer = FakeSpeechRecognizer(hold=asyncio.Event())
     stand.has(recognizer, "a", Speech(phrases=((0, 1, "Hallo"),)))
     meeting_id = await stand.handed_over(track(7, "a"))
-    step = asyncio.create_task(stand.worker(recognizer, pace=STALLED).claim_and_run_once())
+    step = asyncio.create_task(
+        stand.worker(
+            recognizer, pace=STALLED, postgresql_answers_within=ANSWERS_WITHIN_IN_TESTS
+        ).claim_and_run_once()
+    )
     async with running(step):
         await until_recognizing(recognizer, step)
         with psycopg.connect(stand.database_url) as holder, holder.transaction():
@@ -432,7 +444,11 @@ async def test_a_renewal_postgresql_does_not_answer_is_tried_again_on_the_next_r
     stand.has(recognizer, "a", Speech())
     meeting_id = await stand.handed_over(track(7, "a"))
     claimed_at = stand.clock.now()
-    step = asyncio.create_task(stand.worker(recognizer).claim_and_run_once())
+    step = asyncio.create_task(
+        stand.worker(
+            recognizer, postgresql_answers_within=ANSWERS_WITHIN_IN_TESTS
+        ).claim_and_run_once()
+    )
     async with running(step):
         await until_recognizing(recognizer, step)
         await stand.clock.until_slept(PACE.renew_every, times=1)
@@ -487,7 +503,11 @@ async def test_a_renewal_that_waited_on_the_save_of_its_own_attempt_keeps_the_wo
     recognizer = FakeSpeechRecognizer(hold=asyncio.Event())
     stand.has(recognizer, "a", Speech(phrases=((0, 1, "Hallo"),)))
     meeting_id = await stand.handed_over(track(7, "a"))
-    step = asyncio.create_task(stand.worker(recognizer, registry=registry).claim_and_run_once())
+    step = asyncio.create_task(
+        stand.worker(
+            recognizer, registry=registry, postgresql_answers_within=ANSWERS_WITHIN_IN_TESTS
+        ).claim_and_run_once()
+    )
     async with running(step):
         await until_recognizing(recognizer, step)
         await stand.clock.until_slept(PACE.renew_every, times=1)
@@ -564,7 +584,11 @@ async def test_a_failed_attempt_postgresql_does_not_record_is_left_to_the_lease(
     recognizer = FakeSpeechRecognizer(hold=breaking)
     stand.has(recognizer, "a", Speech(breaks_with=A_BUG))
     meeting_id = await stand.handed_over(track(7, "a"))
-    step = asyncio.create_task(stand.worker(recognizer).claim_and_run_once())
+    step = asyncio.create_task(
+        stand.worker(
+            recognizer, postgresql_answers_within=ANSWERS_WITHIN_IN_TESTS
+        ).claim_and_run_once()
+    )
     async with running(step):
         await until_recognizing(recognizer, step)
         with psycopg.connect(stand.database_url) as holder, holder.transaction():
@@ -665,7 +689,9 @@ async def test_a_worker_stopped_while_postgresql_does_not_answer_leaves_its_clai
     stand.has(recognizer, "a", Speech())
     meeting_id = await stand.handed_over(track(7, "a"))
     stop = asyncio.Event()
-    running_worker = asyncio.create_task(stand.worker(recognizer).run(stop))
+    running_worker = asyncio.create_task(
+        stand.worker(recognizer, postgresql_answers_within=ANSWERS_WITHIN_IN_TESTS).run(stop)
+    )
     async with running(running_worker):
         await until_recognizing(recognizer, running_worker)
 
