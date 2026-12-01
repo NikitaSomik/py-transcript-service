@@ -198,6 +198,7 @@ async def until_recognizing[T](recognizer: FakeSpeechRecognizer, step: "asyncio.
     finally:
         for wait in waits:
             wait.cancel()
+        await asyncio.gather(*waits, return_exceptions=True)
     assert recognizer.recognizing.is_set(), f"the worker ended before it recognized: {step}"
 
 
