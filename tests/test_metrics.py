@@ -1,15 +1,19 @@
 import asyncio
 import os
 import signal
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from http import HTTPStatus
 
 import httpx
 import pytest
 
-from tests.running import Transcript
-from transcript.config import ListenAddress, WorkerConfig
+from tests.fakes import FakeAudioStore, FakeClock, FakeSpeechRecognizer
+from tests.running import Transcript, WorkerPorts, worker_of
+from transcript.config import ListenAddress
 from transcript.metrics import new_registry
-from transcript.worker import metrics_served, run_worker, run_worker_until_signalled
+from transcript.postgres.database import new_pool
+from transcript.worker import Worker, metrics_served, run_until_signalled, run_worker
 
 
 @pytest.mark.anyio
@@ -69,18 +73,47 @@ def test_the_worker_stops_serving_its_metrics_once_stopped() -> None:
         httpx.get(f"http://127.0.0.1:{port}/metrics", trust_env=False)
 
 
+@pytest.fixture
+async def idle_worker(migrated_database: str) -> AsyncIterator[Worker]:
+    """A worker on an empty database, with nothing to claim."""
+    pool = new_pool(migrated_database)
+    await pool.open()
+    try:
+        yield worker_of(
+            pool,
+            WorkerPorts(
+                audio_store=FakeAudioStore(),
+                recognizer=FakeSpeechRecognizer(),
+                clock=FakeClock(datetime.now(UTC)),
+            ),
+        )
+    finally:
+        await pool.close(timeout=1)
+
+
 @pytest.mark.anyio
-async def test_the_worker_returns_once_told_to_stop() -> None:
+async def test_the_worker_returns_once_told_to_stop(idle_worker: Worker) -> None:
     stop = asyncio.Event()
     stop.set()
 
-    await run_worker(WorkerConfig(metrics_listen=ListenAddress(host="127.0.0.1", port=0)), stop)
+    await run_worker(
+        idle_worker,
+        metrics_listen=ListenAddress(host="127.0.0.1", port=0),
+        registry=new_registry(),
+        stop=stop,
+    )
 
 
 @pytest.mark.anyio
-async def test_the_worker_stops_on_sigterm(closed_port: int) -> None:
-    config = WorkerConfig(metrics_listen=ListenAddress(host="127.0.0.1", port=closed_port))
-    working = asyncio.create_task(run_worker_until_signalled(config))
+async def test_the_worker_stops_on_sigterm(idle_worker: Worker, closed_port: int) -> None:
+    listen = ListenAddress(host="127.0.0.1", port=closed_port)
+    working = asyncio.create_task(
+        run_until_signalled(
+            lambda stop: run_worker(
+                idle_worker, metrics_listen=listen, registry=new_registry(), stop=stop
+            )
+        )
+    )
     await asyncio.sleep(0)
     assert signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL, "the worker took no signal"
 

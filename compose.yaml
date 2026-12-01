@@ -24,14 +24,30 @@ services:
     build: .
     command: ["worker"]
     restart: unless-stopped
+    stop_grace_period: 30s
     env_file:
       - path: .env.local
         required: false
     environment:
       METRICS_LISTEN_ADDR: 0.0.0.0:9100
+      DATABASE_URL: postgresql://transcript:secret@transcript-db:5432/transcript
+      S3_URL: http://rustfs:9000
+      S3_BUCKET: recordings
+      S3_REGION: us-east-1
+      WHISPER_MODEL: tiny
+      WHISPER_MODEL_REVISION: d90ca5fe260221311c53c58e660288d3deb8d356
+      WHISPER_MODELS_DIR: /models
+      LEASE_SECONDS: "300"
+      LEASE_RENEWED_EVERY_SECONDS: "60"
     ports:
       - "127.0.0.1:${TRANSCRIPT_WORKER_METRICS_HOST_PORT:-9100}:9100"
+    volumes:
+      - whisper_models:/models
     depends_on:
+      db:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
 
@@ -90,3 +106,4 @@ services:
 volumes:
   db_data:
   rustfs_data:
+  whisper_models:

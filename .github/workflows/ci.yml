@@ -34,6 +34,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      rustfs:
+        image: rustfs/rustfs:1.0.7
+        env:
+          RUSTFS_ADDRESS: 0.0.0.0:9000
+          RUSTFS_ACCESS_KEY: transcript
+          RUSTFS_SECRET_KEY: transcript-secret
+        ports:
+          - 9002:9000
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:9000/health"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout
@@ -59,6 +72,12 @@ jobs:
 
       - name: Check dependencies for known vulnerabilities
         run: make audit
+
+      - name: Keep the Whisper model the tests load
+        uses: actions/cache@v6
+        with:
+          path: .cache/whisper-models
+          key: whisper-${{ hashFiles('uv.lock', 'tests/test_whisper_recognizer.py') }}
 
       - name: Run tests
         run: make test

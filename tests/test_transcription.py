@@ -1,12 +1,19 @@
 import uuid
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from transcript.domain.phrase import Phrase
 from transcript.domain.recording import EmptyRecordingError, Language, Recording, Track, UserId
 from transcript.domain.transcription import (
+    MOST_ATTEMPTS,
+    LeaseNotExpiredError,
+    RecognizedBy,
     Transcription,
     TranscriptionIsFinalError,
+    TranscriptionNotProcessingError,
+    TranscriptionNotQueuedError,
     TranscriptionStatus,
 )
 
@@ -80,3 +87,234 @@ def test_a_failed_transcription_does_not_fail_again() -> None:
         transcription.fail()
 
     assert transcription.status is TranscriptionStatus.FAILED
+
+
+NOW = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+LEASE = timedelta(minutes=5)
+MODEL = RecognizedBy(
+    model="tiny",
+    revision="d90ca5fe260221311c53c58e660288d3deb8d356",
+    engine="faster-whisper 1.2.1 ctranslate2 4.9.1 cpu int8",
+)
+
+
+def a_queued_transcription() -> Transcription:
+    return Transcription.of(recording_of(tracks=(A_TRACK,), lost_user_ids=frozenset()))
+
+
+def a_claimed_transcription(*, attempts_before: int = 0) -> Transcription:
+    transcription = a_queued_transcription()
+    for _ in range(attempts_before):
+        transcription.claim_for(now=NOW, lease=LEASE)
+        transcription.fail_attempt()
+    transcription.claim_for(now=NOW, lease=LEASE)
+    return transcription
+
+
+def a_phrase() -> Phrase:
+    return Phrase(
+        user_id=UserId(7), started_at=NOW, ended_at=NOW + timedelta(seconds=2), text="Hallo"
+    )
+
+
+def test_a_queued_transcription_is_claimed_for_an_attempt_held_until_its_lease_runs_out() -> None:
+    transcription = a_queued_transcription()
+
+    claim = transcription.claim_for(now=NOW, lease=LEASE)
+
+    assert transcription.status is TranscriptionStatus.PROCESSING
+    assert transcription.attempts == 1
+    assert transcription.claim == claim
+    assert claim.lease_expires_at == NOW + LEASE
+
+
+def test_two_claims_of_one_transcription_have_two_ids() -> None:
+    transcription = a_claimed_transcription()
+    first = transcription.claim
+    transcription.fail_attempt()
+
+    second = transcription.claim_for(now=NOW, lease=LEASE)
+
+    assert first is not None
+    assert second.id != first.id
+
+
+@pytest.mark.parametrize(
+    ("transcription", "refusal"),
+    [
+        pytest.param(a_claimed_transcription, TranscriptionNotQueuedError, id="processing"),
+        pytest.param(
+            lambda: Transcription.of(recording_of(tracks=(), lost_user_ids=frozenset({UserId(7)}))),
+            TranscriptionIsFinalError,
+            id="failed",
+        ),
+    ],
+)
+def test_a_transcription_that_is_not_queued_is_not_claimed(
+    transcription: Callable[[], Transcription], refusal: type[Exception]
+) -> None:
+    refused = transcription()
+    status = refused.status
+
+    with pytest.raises(refusal):
+        refused.claim_for(now=NOW, lease=LEASE)
+
+    assert refused.status is status
+
+
+def test_a_renewed_lease_runs_from_the_renewal() -> None:
+    transcription = a_claimed_transcription()
+    claim = transcription.claim
+    later = NOW + timedelta(minutes=1)
+
+    transcription.renew_lease(now=later, lease=LEASE)
+
+    assert transcription.claim is not None
+    assert claim is not None
+    assert transcription.claim.id == claim.id
+    assert transcription.claim.lease_expires_at == later + LEASE
+
+
+def test_the_lease_of_a_queued_transcription_is_not_renewed() -> None:
+    with pytest.raises(TranscriptionNotProcessingError):
+        a_queued_transcription().renew_lease(now=NOW, lease=LEASE)
+
+
+def test_a_processing_transcription_finishes_done_with_its_language_phrases_and_model() -> None:
+    transcription = a_claimed_transcription()
+    finished_at = NOW + timedelta(minutes=3)
+
+    transcription.finish(
+        language=Language.GERMAN, phrases=(a_phrase(),), recognized_by=MODEL, now=finished_at
+    )
+
+    assert transcription.status is TranscriptionStatus.DONE
+    assert transcription.transcript_language is Language.GERMAN
+    assert transcription.phrases == (a_phrase(),)
+    assert transcription.finished_at == finished_at
+    assert transcription.recognized_by == MODEL
+    assert transcription.claim is None
+
+
+def test_a_queued_transcription_does_not_finish() -> None:
+    transcription = a_queued_transcription()
+
+    with pytest.raises(TranscriptionNotProcessingError):
+        transcription.finish(language=Language.GERMAN, phrases=(), recognized_by=MODEL, now=NOW)
+
+    assert transcription.status is TranscriptionStatus.QUEUED
+
+
+@pytest.mark.parametrize("attempts_before", [0, 1])
+def test_a_failed_attempt_before_the_last_queues_the_transcription_again(
+    attempts_before: int,
+) -> None:
+    transcription = a_claimed_transcription(attempts_before=attempts_before)
+
+    transcription.fail_attempt()
+
+    assert transcription.status is TranscriptionStatus.QUEUED
+    assert transcription.attempts == attempts_before + 1
+    assert transcription.claim is None
+
+
+def test_a_failure_of_the_third_attempt_fails_the_transcription() -> None:
+    transcription = a_claimed_transcription(attempts_before=MOST_ATTEMPTS - 1)
+
+    transcription.fail_attempt()
+
+    assert MOST_ATTEMPTS == 3
+    assert transcription.status is TranscriptionStatus.FAILED
+    assert transcription.attempts == 3
+
+
+def test_an_attempt_of_a_queued_transcription_does_not_fail() -> None:
+    with pytest.raises(TranscriptionNotProcessingError):
+        a_queued_transcription().fail_attempt()
+
+
+def test_a_lease_that_ran_out_counts_as_a_failed_attempt() -> None:
+    transcription = a_claimed_transcription()
+
+    transcription.lease_ran_out(now=NOW + LEASE)
+
+    assert transcription.status is TranscriptionStatus.QUEUED
+    assert transcription.attempts == 1
+
+
+def test_a_lease_that_ran_out_on_the_third_attempt_fails_the_transcription() -> None:
+    transcription = a_claimed_transcription(attempts_before=2)
+
+    transcription.lease_ran_out(now=NOW + LEASE)
+
+    assert transcription.status is TranscriptionStatus.FAILED
+
+
+def test_a_lease_that_has_not_run_out_does_not_put_the_transcription_back() -> None:
+    transcription = a_claimed_transcription()
+
+    with pytest.raises(LeaseNotExpiredError):
+        transcription.lease_ran_out(now=NOW + LEASE - timedelta(microseconds=1))
+
+    assert transcription.status is TranscriptionStatus.PROCESSING
+
+
+def test_a_released_transcription_is_queued_and_its_attempt_does_not_count() -> None:
+    transcription = a_claimed_transcription(attempts_before=1)
+
+    transcription.release()
+
+    assert transcription.status is TranscriptionStatus.QUEUED
+    assert transcription.attempts == 1
+    assert transcription.claim is None
+
+
+def test_a_queued_transcription_is_not_released() -> None:
+    with pytest.raises(TranscriptionNotProcessingError):
+        a_queued_transcription().release()
+
+
+def test_a_processing_transcription_fails() -> None:
+    transcription = a_claimed_transcription()
+
+    transcription.fail()
+
+    assert transcription.status is TranscriptionStatus.FAILED
+    assert transcription.claim is None
+
+
+def done_transcription() -> Transcription:
+    transcription = a_claimed_transcription()
+    transcription.finish(language=None, phrases=(), recognized_by=MODEL, now=NOW)
+    return transcription
+
+
+def failed_transcription() -> Transcription:
+    return Transcription.of(recording_of(tracks=(), lost_user_ids=frozenset({UserId(7)})))
+
+
+@pytest.mark.parametrize("final", [done_transcription, failed_transcription])
+@pytest.mark.parametrize(
+    "transition",
+    [
+        pytest.param(lambda t: t.claim_for(now=NOW, lease=LEASE), id="claim"),
+        pytest.param(lambda t: t.renew_lease(now=NOW, lease=LEASE), id="renew"),
+        pytest.param(
+            lambda t: t.finish(language=None, phrases=(), recognized_by=MODEL, now=NOW), id="finish"
+        ),
+        pytest.param(lambda t: t.fail_attempt(), id="fail an attempt"),
+        pytest.param(lambda t: t.lease_ran_out(now=NOW + LEASE), id="lease ran out"),
+        pytest.param(lambda t: t.release(), id="release"),
+        pytest.param(lambda t: t.fail(), id="fail"),
+    ],
+)
+def test_no_transition_leaves_a_final_status(
+    final: Callable[[], Transcription], transition: Callable[[Transcription], object]
+) -> None:
+    transcription = final()
+    status = transcription.status
+
+    with pytest.raises(TranscriptionIsFinalError):
+        transition(transcription)
+
+    assert transcription.status is status

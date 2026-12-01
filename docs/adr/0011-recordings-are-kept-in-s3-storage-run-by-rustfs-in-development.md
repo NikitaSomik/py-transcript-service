@@ -40,3 +40,7 @@ Docker Hub in September 2026; the last one, of September 2025, is frozen on quay
   server changes, not the code.
 - `/ready` does not prove the bucket exists or the keys work; revisit when the S3 client
   arrives (ticket 024), with a `HEAD` on the bucket.
+  *Extended on 2026-12-01, in ticket 024: the S3 client arrived in the worker only, which
+  has no `/ready`; the API still reads no file, so its `/ready` stays anonymous. A worker
+  with wrong keys tries each transcription three times and fails it, which its metrics
+  show.*

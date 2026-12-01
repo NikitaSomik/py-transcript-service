@@ -2,16 +2,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+from transcript.domain.phrase import Phrase
 from transcript.domain.recording import Language, UserId
 from transcript.domain.transcription import TranscriptionStatus
-
-
-@dataclass(frozen=True, kw_only=True)
-class Phrase:
-    user_id: UserId
-    started_at: datetime
-    ended_at: datetime
-    text: str
 
 
 @dataclass(frozen=True, kw_only=True)

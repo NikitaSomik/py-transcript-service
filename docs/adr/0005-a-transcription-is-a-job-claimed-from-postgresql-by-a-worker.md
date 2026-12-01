@@ -1,6 +1,6 @@
 # 0005. A transcription is a job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`
 
-- Status: proposed
+- Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
 - Implemented in: #PR
 
@@ -20,11 +20,27 @@ beside the first. Transcript already keeps its data in PostgreSQL.
   another command. It takes one transcription at a time: in a short transaction,
   `SELECT … FOR UPDATE SKIP LOCKED` on the oldest `queued` one, marked `processing` with a
   lease.
-- **A worker renews its lease while it works**; a transcription whose lease has run out is
-  `queued` again, so the work of a killed worker is picked up by the next one.
+- **A worker renews its lease while it works**, more often than twice a lease, so that a
+  renewal PostgreSQL does not answer is tried again before the lease runs out, not at the
+  instant it does; a lease lasts a day at most. A transcription whose lease has run out is `queued` again, so the work of a
+  killed worker is picked up by the next one.
+- **Each claim has an id, and every write of the claimed transcription names it**: the
+  renewal, the final status with the phrases, the return to `queued`. A worker whose lease
+  ran out while it still worked finds its claim gone, once the transcription was put back,
+  and writes nothing, so the next worker's result stands alone. Until it is put back, the
+  expired claim still holds it: no other worker can have claimed it. A fresh id rather than the number of the attempt: a
+  transcription given back keeps its number, so the next claim would carry the same one.
+- **A worker stopped by a signal gives its transcription back**: `queued`, without counting
+  the attempt, since nothing failed. It stops recognizing after the segment it is on rather
+  than finishing the track, which takes minutes.
 - **A transient failure (the S3 storage or the database not answering, the worker killed) is tried
   again, three times in all**; after the third the transcription is `failed`. A file that
   cannot be decoded, or a track longer than a meeting can be, is `failed` at once.
+- **An error nothing expects fails the attempt, not the worker**: the worker logs it with
+  its traceback, counts the attempt as failed and goes on to the next transcription. A
+  transcription that breaks the model every time is `failed` after three attempts, without
+  restarting the worker or waiting out a lease each time; a bug in the worker's own loop,
+  outside a transcription, still stops it, and the container is started again.
 - **The phrases and the status `done` are written in one transaction.** A transcription
   that runs twice writes its phrases once.
 
@@ -35,11 +51,16 @@ beside the first. Transcript already keeps its data in PostgreSQL.
   load of a few recordings a day.
 - **Recognizing inside the API's process.** Nothing more to run, but a restart of the API
   loses the work, and the model's CPU competes with the requests.
+- **Letting an unexpected error stop the worker, and the lease put the transcription back.**
+  Nothing to catch, but each failure costs a restart with the model loaded again and a
+  lease of waiting, and every transcription queued behind a broken one waits too.
 
 ## Consequences
 
 - The table is the queue and the history of every transcription, readable with SQL.
 - One worker means one transcription at a time; a second worker is another process of the
   same command, with nothing to change.
+- A worker killed without its signal costs an attempt and a lease of waiting; one stopped by
+  `SIGTERM` costs neither.
 - Revisit when transcriptions wait in `queued` longer than they take to run, or when a
   second kind of job appears.
