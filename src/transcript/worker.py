@@ -49,8 +49,8 @@ class TranscriptionQueue(Protocol):
         claim no longer holds it."""
         ...
 
-    async def fail_attempt(self, claim: Claim) -> Transcription:
-        """Count the claim's attempt as failed, through `fail_attempt`, and return the
+    async def fail_attempt(self, claim: Claim, *, now: datetime) -> Transcription:
+        """Count the claim's attempt as failed at `now`, through `fail_attempt`, and return the
         transcription as it is now; raise `ClaimLostError` when the claim no longer holds
         it."""
         ...
@@ -267,7 +267,7 @@ class Worker:
 
     async def _fail_attempt(self, claim: Claim, *, duration_ms: float) -> None:
         try:
-            transcription = await self._transcriptions.fail_attempt(claim)
+            transcription = await self._transcriptions.fail_attempt(claim, now=self._clock.now())
         except (ClaimLostError, TranscriptionQueueUnavailableError) as not_recorded:
             logger.warning(
                 "the failed attempt was not recorded: it is put back once its lease runs out",
@@ -307,7 +307,8 @@ class Worker:
             )
             return
         logger.warning(
-            "transcription queued again: its attempt ended without an outcome", extra=log
+            "transcription queued again: its attempt ended without an outcome",
+            extra={**log, "next_attempt_due_at": transcription.next_attempt_due_at},
         )
 
 

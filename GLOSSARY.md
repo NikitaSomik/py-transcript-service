@@ -74,6 +74,12 @@ How long a claim holds its transcription without being renewed; once it runs out
 transcription is put back and the attempt counts as failed.
 _Avoid_: timeout, heartbeat
 
+**Next attempt due**:
+When a `queued` transcription may be claimed again after a failed attempt: about 30 s after
+the first, 2 min after the second, spread by the transcription's id. A new transcription
+and one given back by a stopped worker may be claimed at once.
+_Avoid_: backoff, retry delay, not before
+
 **Recognized by**:
 What recognized a transcript, recorded with it once it is `done`: the model, the revision
 of its weights and the engine that ran it.

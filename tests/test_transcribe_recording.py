@@ -93,9 +93,9 @@ def claimed(
         )
     )
     for _ in range(attempts_before):
-        transcription.claim_for(now=NOW, lease=LEASE)
-        transcription.fail_attempt()
-    transcription.claim_for(now=NOW, lease=LEASE)
+        transcription.claim_for(now=transcription.next_attempt_due_at or NOW, lease=LEASE)
+        transcription.fail_attempt(now=NOW)
+    transcription.claim_for(now=transcription.next_attempt_due_at or NOW, lease=LEASE)
     return transcription
 
 

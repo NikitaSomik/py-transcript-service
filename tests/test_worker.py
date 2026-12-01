@@ -21,6 +21,7 @@ from tests.running import (
 )
 from transcript.domain.recording import Language, Recording, Track, UserId
 from transcript.domain.take_recording import TakeRecording
+from transcript.domain.transcription import MOST_ATTEMPTS
 from transcript.metrics import new_registry
 from transcript.postgres.database import Pool, new_pool
 from transcript.postgres.transcriptions import PostgreSQLTranscriptions
@@ -95,6 +96,28 @@ class Stand:
         assert row is not None
         return row
 
+    def next_attempt_due_at(self, meeting_id: uuid.UUID) -> datetime | None:
+        with psycopg.connect(self.database_url) as connection:
+            row = connection.execute(
+                "SELECT next_attempt_due_at FROM transcriptions WHERE meeting_id = %s",
+                (meeting_id,),
+            ).fetchone()
+        assert row is not None
+        due_at: datetime | None = row[0]
+        return due_at
+
+    def until_the_next_attempt_is_due(self, meeting_id: uuid.UUID) -> None:
+        """Move the clock to when the transcription's next attempt is due."""
+        due_at = self.next_attempt_due_at(meeting_id)
+        assert due_at is not None
+        self.clock.advance(due_at - self.clock.now())
+
+    async def put_back_until_due(self, meeting_id: uuid.UUID) -> None:
+        """Let a worker's round put back the transcription whose lease ran out, then move the
+        clock to when its next attempt is due."""
+        assert not await self.worker(FakeSpeechRecognizer()).claim_and_run_once()
+        self.until_the_next_attempt_is_due(meeting_id)
+
     def recognized_by(self, meeting_id: uuid.UUID) -> tuple[str | None, str | None, str | None]:
         with psycopg.connect(self.database_url) as connection:
             row = connection.execute(
@@ -143,6 +166,15 @@ def track(user_id: int, key: str, *, started_after_seconds: float = 0) -> Track:
 
 def at(seconds: float) -> datetime:
     return MEETING_STARTED + timedelta(seconds=seconds)
+
+
+def logged_by_the_use_case(logs: io.StringIO, level: str) -> list[dict[str, object]]:
+    lines = [json.loads(line) for line in logs.getvalue().splitlines()]
+    return [
+        line
+        for line in lines
+        if line["logger"] == "transcript.domain.transcribe_recording" and line["level"] == level
+    ]
 
 
 def logged_by_the_worker(logs: io.StringIO, level: str) -> list[dict[str, object]]:
@@ -302,8 +334,10 @@ async def test_the_s3_storage_not_answering_queues_the_transcription_again_until
 
     await worker.claim_and_run_once()
     assert stand.row(meeting_id)[:2] == ("queued", 1)
+    stand.until_the_next_attempt_is_due(meeting_id)
     await worker.claim_and_run_once()
     assert stand.row(meeting_id)[:2] == ("queued", 2)
+    stand.until_the_next_attempt_is_due(meeting_id)
     await worker.claim_and_run_once()
     assert stand.row(meeting_id)[:2] == ("failed", 3)
     assert not await worker.claim_and_run_once()
@@ -342,6 +376,7 @@ async def test_a_transcription_whose_lease_ran_out_is_queued_again_and_claimed_b
     async with running(stalled_step):
         await until_recognizing(stalled, stalled_step)
         stand.clock.advance(PACE.lease)
+        await stand.put_back_until_due(meeting_id)
         next_worker = FakeSpeechRecognizer()
         stand.has(next_worker, "a", Speech(phrases=((0, 1, "Hallo"),)))
 
@@ -357,12 +392,15 @@ async def test_a_transcription_whose_lease_ran_out_is_queued_again_and_claimed_b
     assert stand.phrases(meeting_id) == [(7, at(0), at(1), "Hallo")]
 
 
-async def stalled_three_times(stand: Stand) -> list[asyncio.Task[bool]]:
+async def stalled_three_times(stand: Stand, meeting_id: uuid.UUID) -> list[asyncio.Task[bool]]:
     """Three workers in turn claim the transcription of "a" and stall in it, each until its
-    lease runs out; the next one puts the transcription back before it claims it."""
+    lease runs out; a round puts the transcription back, and the next one claims it once its
+    attempt is due."""
     steps: list[asyncio.Task[bool]] = []
     async with AsyncExitStack() as owned:
-        for _ in range(3):
+        for attempt in range(3):
+            if attempt > 0:
+                await stand.put_back_until_due(meeting_id)
             stalled = FakeSpeechRecognizer(hold=asyncio.Event())
             stand.has(stalled, "a", Speech())
             step = asyncio.create_task(stand.worker(stalled, pace=STALLED).claim_and_run_once())
@@ -378,7 +416,7 @@ async def test_a_lease_that_ran_out_on_the_third_attempt_fails_the_transcription
     stand: Stand,
 ) -> None:
     meeting_id = await stand.handed_over(track(7, "a"))
-    steps = await stalled_three_times(stand)
+    steps = await stalled_three_times(stand, meeting_id)
     try:
         assert not await stand.worker(FakeSpeechRecognizer()).claim_and_run_once()
         assert stand.row(meeting_id)[:2] == ("failed", 3)
@@ -414,6 +452,7 @@ async def test_postgresql_not_answering_at_the_end_queues_the_transcription_agai
     assert stand.row(meeting_id)[:2] == ("processing", 1)
 
     stand.clock.advance(PACE.lease)
+    await stand.put_back_until_due(meeting_id)
     retried = FakeSpeechRecognizer()
     stand.has(retried, "a", Speech(phrases=((0, 1, "Hallo"),)))
     await stand.worker(retried).claim_and_run_once()
@@ -484,16 +523,18 @@ async def test_a_renewal_that_finds_its_claim_lost_cancels_the_attempt(
     late = FakeSpeechRecognizer(hold=asyncio.Event())
     stand.has(late, "a", Speech(phrases=((0, 1, "Hallo"),)))
     meeting_id = await stand.handed_over(track(7, "a"))
+    claimed_at = stand.clock.now()
     late_step = asyncio.create_task(stand.worker(late, pace=LATE).claim_and_run_once())
     async with running(late_step):
         await until_recognizing(late, late_step)
         await stand.clock.until_slept(LATE.renew_every, times=1)
         stand.clock.advance(PACE.lease)
+        await stand.put_back_until_due(meeting_id)
         next_worker = FakeSpeechRecognizer()
         stand.has(next_worker, "a", Speech(phrases=((0, 1, "Hallo"),)))
         assert await stand.worker(next_worker).claim_and_run_once()
 
-        stand.clock.advance(LATE.renew_every - PACE.lease)
+        stand.clock.advance(claimed_at + LATE.renew_every - stand.clock.now())
         async with asyncio.timeout(5):
             assert await late_step
 
@@ -559,6 +600,9 @@ async def test_an_unexpected_error_queues_the_transcription_again_and_is_logged(
         "transcription queued again: its attempt ended without an outcome",
         "an unexpected error",
     )
+    assert datetime.fromisoformat(str(queued_again["next_attempt_due_at"])) == (
+        stand.next_attempt_due_at(meeting_id)
+    )
 
 
 async def test_after_unexpected_errors_the_worker_goes_on_to_the_next_transcription(
@@ -574,6 +618,9 @@ async def test_after_unexpected_errors_the_worker_goes_on_to_the_next_transcript
     running_worker = asyncio.create_task(stand.worker(recognizer, registry=registry).run(stop))
     async with running(running_worker):
         await stand.clock.until_slept(PACE.idle, times=1)
+        for idled in (2, 3):
+            stand.until_the_next_attempt_is_due(broken)
+            await stand.clock.until_slept(PACE.idle, times=idled)
 
         stop.set()
         async with asyncio.timeout(5):
@@ -704,6 +751,7 @@ async def test_a_worker_stopped_after_its_claim_was_lost_leaves_the_next_claim_a
     async with running(stalled_worker):
         await until_recognizing(stalled, stalled_worker)
         stand.clock.advance(PACE.lease)
+        await stand.put_back_until_due(meeting_id)
         next_worker = FakeSpeechRecognizer(hold=asyncio.Event())
         stand.has(next_worker, "a", Speech())
         next_step = asyncio.create_task(stand.worker(next_worker).claim_and_run_once())
@@ -812,8 +860,8 @@ async def test_the_metrics_count_transcriptions_by_final_status_and_time_them(
 
 async def test_the_metrics_count_a_transcription_failed_by_its_lease(stand: Stand) -> None:
     registry = new_registry()
-    await stand.handed_over(track(7, "a"))
-    steps = await stalled_three_times(stand)
+    meeting_id = await stand.handed_over(track(7, "a"))
+    steps = await stalled_three_times(stand, meeting_id)
     try:
         await stand.worker(FakeSpeechRecognizer(), registry=registry).claim_and_run_once()
     finally:
@@ -823,3 +871,186 @@ async def test_the_metrics_count_a_transcription_failed_by_its_lease(stand: Stan
             await asyncio.gather(*steps, return_exceptions=True)
 
     assert sample(registry, "transcript_transcriptions_finished_total", {"status": "failed"}) == 1
+
+
+async def test_a_transcription_the_s3_storage_did_not_answer_waits_before_its_next_attempt(
+    stand: Stand,
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech(phrases=((0, 1, "Grüß Gott"),)))
+    stand.audio.unavailable.add("a")
+    meeting_id = await stand.handed_over(track(7, "a"))
+    worker = stand.worker(recognizer)
+    failed_at = stand.clock.now()
+    assert await worker.claim_and_run_once()
+    stand.audio.unavailable.clear()
+    due_at = stand.next_attempt_due_at(meeting_id)
+    assert due_at is not None
+    assert failed_at + timedelta(seconds=24) <= due_at <= failed_at + timedelta(seconds=36)
+
+    stand.clock.advance(due_at - stand.clock.now() - timedelta(microseconds=1))
+    assert not await worker.claim_and_run_once()
+    assert stand.row(meeting_id)[:2] == ("queued", 1)
+
+    stand.clock.advance(timedelta(microseconds=1))
+    assert await worker.claim_and_run_once()
+    assert stand.row(meeting_id)[:2] == ("done", 2)
+    assert stand.next_attempt_due_at(meeting_id) is None
+
+
+async def test_an_attempt_the_s3_storage_did_not_answer_logs_when_the_next_one_is_due(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech())
+    stand.audio.unavailable.add("a")
+    meeting_id = await stand.handed_over(track(7, "a"))
+
+    assert await stand.worker(recognizer).claim_and_run_once()
+
+    [failed] = logged_by_the_use_case(logs, "WARNING")
+    assert failed["message"] == "the attempt failed: the S3 storage did not answer"
+    assert datetime.fromisoformat(str(failed["next_attempt_due_at"])) == (
+        stand.next_attempt_due_at(meeting_id)
+    )
+
+
+async def test_the_last_attempt_the_s3_storage_did_not_answer_logs_no_next_one(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech())
+    stand.audio.unavailable.add("a")
+    meeting_id = await stand.handed_over(track(7, "a"))
+    worker = stand.worker(recognizer)
+    for _ in range(MOST_ATTEMPTS - 1):
+        assert await worker.claim_and_run_once()
+        stand.until_the_next_attempt_is_due(meeting_id)
+
+    assert await worker.claim_and_run_once()
+
+    *_, last = logged_by_the_use_case(logs, "WARNING")
+    assert last["status"] == "failed"
+    assert "next_attempt_due_at" not in last
+
+
+async def test_the_last_attempt_an_unexpected_error_failed_logs_no_next_one(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech(breaks_with=A_BUG))
+    meeting_id = await stand.handed_over(track(7, "a"))
+    worker = stand.worker(recognizer)
+    for _ in range(MOST_ATTEMPTS - 1):
+        assert await worker.claim_and_run_once()
+        stand.until_the_next_attempt_is_due(meeting_id)
+
+    assert await worker.claim_and_run_once()
+
+    *_, last = logged_by_the_worker(logs, "WARNING")
+    assert last["message"] == "transcription failed: its last attempt ended without an outcome"
+    assert "next_attempt_due_at" not in last
+
+
+async def test_a_newer_transcription_is_claimed_while_an_older_one_waits(stand: Stand) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech())
+    stand.has(recognizer, "b", Speech())
+    stand.audio.unavailable.add("a")
+    older = await stand.handed_over(track(7, "a"))
+    newer = await stand.handed_over(track(8, "b"))
+    worker = stand.worker(recognizer)
+
+    assert await worker.claim_and_run_once()
+    assert await worker.claim_and_run_once()
+
+    assert stand.row(older)[:2] == ("queued", 1)
+    assert stand.row(newer)[:2] == ("done", 1)
+
+
+async def test_an_unexpected_error_makes_the_next_attempt_wait(stand: Stand) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech(breaks_with=A_BUG))
+    meeting_id = await stand.handed_over(track(7, "a"))
+    worker = stand.worker(recognizer)
+
+    assert await worker.claim_and_run_once()
+
+    assert stand.next_attempt_due_at(meeting_id) is not None
+    assert not await worker.claim_and_run_once()
+
+
+async def test_a_transcription_whose_lease_ran_out_waits_before_the_next_worker_claims_it(
+    stand: Stand,
+) -> None:
+    stalled = FakeSpeechRecognizer(hold=asyncio.Event())
+    stand.has(stalled, "a", Speech())
+    meeting_id = await stand.handed_over(track(7, "a"))
+    stalled_step = asyncio.create_task(stand.worker(stalled, pace=STALLED).claim_and_run_once())
+    async with running(stalled_step):
+        await until_recognizing(stalled, stalled_step)
+        stand.clock.advance(PACE.lease)
+        next_worker = FakeSpeechRecognizer()
+        stand.has(next_worker, "a", Speech())
+
+        assert not await stand.worker(next_worker).claim_and_run_once()
+        assert stand.row(meeting_id)[:2] == ("queued", 1)
+        assert stand.next_attempt_due_at(meeting_id) is not None
+
+        stalled_step.cancel()
+        async with asyncio.timeout(5):
+            await asyncio.gather(stalled_step, return_exceptions=True)
+
+
+async def test_two_workers_do_not_claim_one_transcription_once_its_attempt_is_due(
+    stand: Stand,
+) -> None:
+    first = FakeSpeechRecognizer(hold=asyncio.Event())
+    second = FakeSpeechRecognizer(hold=asyncio.Event())
+    for recognizer in (first, second):
+        stand.has(recognizer, "a", Speech())
+    stand.audio.unavailable.add("a")
+    meeting_id = await stand.handed_over(track(7, "a"))
+    assert await stand.worker(FakeSpeechRecognizer()).claim_and_run_once()
+    stand.audio.unavailable.clear()
+    due_at = stand.next_attempt_due_at(meeting_id)
+    assert due_at is not None
+    stand.clock.advance(due_at - stand.clock.now())
+
+    steps = [
+        asyncio.create_task(stand.worker(first).claim_and_run_once()),
+        asyncio.create_task(stand.worker(second).claim_and_run_once()),
+    ]
+    async with running(steps[0]), running(steps[1]):
+        async with asyncio.timeout(5):
+            done, _ = await asyncio.wait(steps, return_when=asyncio.FIRST_COMPLETED)
+        assert [step.result() for step in done] == [False]
+        for recognizer in (first, second):
+            assert recognizer.hold is not None
+            recognizer.hold.set()
+        async with asyncio.timeout(5):
+            claimed = await asyncio.gather(*steps)
+
+    assert sorted(claimed) == [False, True]
+    assert stand.row(meeting_id)[:2] == ("done", 2)
+
+
+async def test_a_transcription_given_back_on_a_stop_is_claimed_again_at_once(
+    stand: Stand,
+) -> None:
+    recognizer = FakeSpeechRecognizer(hold=asyncio.Event())
+    stand.has(recognizer, "a", Speech())
+    meeting_id = await stand.handed_over(track(7, "a"))
+    stop = asyncio.Event()
+    running_worker = asyncio.create_task(stand.worker(recognizer).run(stop))
+    async with running(running_worker):
+        await until_recognizing(recognizer, running_worker)
+        stop.set()
+        async with asyncio.timeout(5):
+            await running_worker
+    next_worker = FakeSpeechRecognizer()
+    stand.has(next_worker, "a", Speech())
+
+    assert stand.next_attempt_due_at(meeting_id) is None
+    assert await stand.worker(next_worker).claim_and_run_once()
+    assert stand.row(meeting_id)[:2] == ("done", 1)

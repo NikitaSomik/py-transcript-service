@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -8,6 +9,8 @@ from transcript.domain.phrase import Phrase
 from transcript.domain.recording import EmptyRecordingError, Language, Recording, Track, UserId
 from transcript.domain.transcription import (
     MOST_ATTEMPTS,
+    QUEUED_UNTRIED,
+    AttemptNotDueError,
     LeaseNotExpiredError,
     RecognizedBy,
     Transcription,
@@ -15,6 +18,7 @@ from transcript.domain.transcription import (
     TranscriptionNotProcessingError,
     TranscriptionNotQueuedError,
     TranscriptionStatus,
+    wait_before_next_attempt,
 )
 
 A_TRACK = Track(
@@ -105,10 +109,14 @@ def a_queued_transcription() -> Transcription:
 def a_claimed_transcription(*, attempts_before: int = 0) -> Transcription:
     transcription = a_queued_transcription()
     for _ in range(attempts_before):
-        transcription.claim_for(now=NOW, lease=LEASE)
-        transcription.fail_attempt()
-    transcription.claim_for(now=NOW, lease=LEASE)
+        transcription.claim_for(now=due_or_now(transcription), lease=LEASE)
+        transcription.fail_attempt(now=NOW)
+    transcription.claim_for(now=due_or_now(transcription), lease=LEASE)
     return transcription
+
+
+def due_or_now(transcription: Transcription) -> datetime:
+    return transcription.next_attempt_due_at or NOW
 
 
 def a_phrase() -> Phrase:
@@ -131,9 +139,9 @@ def test_a_queued_transcription_is_claimed_for_an_attempt_held_until_its_lease_r
 def test_two_claims_of_one_transcription_have_two_ids() -> None:
     transcription = a_claimed_transcription()
     first = transcription.claim
-    transcription.fail_attempt()
+    transcription.fail_attempt(now=NOW)
 
-    second = transcription.claim_for(now=NOW, lease=LEASE)
+    second = transcription.claim_for(now=due_or_now(transcription), lease=LEASE)
 
     assert first is not None
     assert second.id != first.id
@@ -211,7 +219,7 @@ def test_a_failed_attempt_before_the_last_queues_the_transcription_again(
 ) -> None:
     transcription = a_claimed_transcription(attempts_before=attempts_before)
 
-    transcription.fail_attempt()
+    transcription.fail_attempt(now=NOW)
 
     assert transcription.status is TranscriptionStatus.QUEUED
     assert transcription.attempts == attempts_before + 1
@@ -221,7 +229,7 @@ def test_a_failed_attempt_before_the_last_queues_the_transcription_again(
 def test_a_failure_of_the_third_attempt_fails_the_transcription() -> None:
     transcription = a_claimed_transcription(attempts_before=MOST_ATTEMPTS - 1)
 
-    transcription.fail_attempt()
+    transcription.fail_attempt(now=NOW)
 
     assert MOST_ATTEMPTS == 3
     assert transcription.status is TranscriptionStatus.FAILED
@@ -230,7 +238,7 @@ def test_a_failure_of_the_third_attempt_fails_the_transcription() -> None:
 
 def test_an_attempt_of_a_queued_transcription_does_not_fail() -> None:
     with pytest.raises(TranscriptionNotProcessingError):
-        a_queued_transcription().fail_attempt()
+        a_queued_transcription().fail_attempt(now=NOW)
 
 
 def test_a_lease_that_ran_out_counts_as_a_failed_attempt() -> None:
@@ -244,8 +252,10 @@ def test_a_lease_that_ran_out_counts_as_a_failed_attempt() -> None:
 
 def test_a_lease_that_ran_out_on_the_third_attempt_fails_the_transcription() -> None:
     transcription = a_claimed_transcription(attempts_before=2)
+    claim = transcription.claim
+    assert claim is not None
 
-    transcription.lease_ran_out(now=NOW + LEASE)
+    transcription.lease_ran_out(now=claim.lease_expires_at)
 
     assert transcription.status is TranscriptionStatus.FAILED
 
@@ -302,7 +312,7 @@ def failed_transcription() -> Transcription:
         pytest.param(
             lambda t: t.finish(language=None, phrases=(), recognized_by=MODEL, now=NOW), id="finish"
         ),
-        pytest.param(lambda t: t.fail_attempt(), id="fail an attempt"),
+        pytest.param(lambda t: t.fail_attempt(now=NOW), id="fail an attempt"),
         pytest.param(lambda t: t.lease_ran_out(now=NOW + LEASE), id="lease ran out"),
         pytest.param(lambda t: t.release(), id="release"),
         pytest.param(lambda t: t.fail(), id="fail"),
@@ -318,3 +328,117 @@ def test_no_transition_leaves_a_final_status(
         transition(transcription)
 
     assert transcription.status is status
+
+
+def within_the_spread_of(wait: timedelta) -> tuple[timedelta, timedelta]:
+    return wait * 0.8, wait * 1.2
+
+
+@pytest.mark.parametrize(
+    ("attempts_before", "wait"),
+    [
+        pytest.param(0, timedelta(seconds=30), id="after the first attempt, about 30 s"),
+        pytest.param(1, timedelta(minutes=2), id="after the second attempt, about 2 min"),
+    ],
+)
+def test_a_failed_attempt_before_the_last_makes_the_next_one_wait(
+    attempts_before: int, wait: timedelta
+) -> None:
+    transcription = a_claimed_transcription(attempts_before=attempts_before)
+
+    transcription.fail_attempt(now=NOW)
+
+    due_at = transcription.next_attempt_due_at
+    assert due_at is not None
+    shortest, longest = within_the_spread_of(wait)
+    assert NOW + shortest <= due_at <= NOW + longest
+
+
+def test_a_failure_of_the_last_attempt_leaves_no_attempt_due() -> None:
+    transcription = a_claimed_transcription(attempts_before=MOST_ATTEMPTS - 1)
+
+    transcription.fail_attempt(now=NOW)
+
+    assert transcription.status is TranscriptionStatus.FAILED
+    assert transcription.next_attempt_due_at is None
+
+
+def test_a_lease_that_ran_out_makes_the_next_attempt_wait_from_when_it_is_put_back() -> None:
+    transcription = a_claimed_transcription()
+    put_back_at = NOW + LEASE + timedelta(minutes=5)
+
+    transcription.lease_ran_out(now=put_back_at)
+
+    due_at = transcription.next_attempt_due_at
+    assert due_at is not None
+    shortest, longest = within_the_spread_of(timedelta(seconds=30))
+    assert put_back_at + shortest <= due_at <= put_back_at + longest
+
+
+def test_a_new_transcription_may_be_claimed_at_once() -> None:
+    assert a_queued_transcription().next_attempt_due_at is None
+
+
+def test_a_released_transcription_may_be_claimed_again_at_once() -> None:
+    transcription = a_claimed_transcription(attempts_before=1)
+
+    transcription.release()
+
+    assert transcription.next_attempt_due_at is None
+    transcription.claim_for(now=NOW, lease=LEASE)
+
+
+def test_a_transcription_is_not_claimed_before_its_next_attempt_is_due() -> None:
+    transcription = a_claimed_transcription()
+    transcription.fail_attempt(now=NOW)
+    due_at = transcription.next_attempt_due_at
+    assert due_at is not None
+
+    with pytest.raises(AttemptNotDueError):
+        transcription.claim_for(now=due_at - timedelta(microseconds=1), lease=LEASE)
+
+    assert transcription.status is TranscriptionStatus.QUEUED
+
+
+def test_a_transcription_is_claimed_once_its_next_attempt_is_due() -> None:
+    transcription = a_claimed_transcription()
+    transcription.fail_attempt(now=NOW)
+    due_at = transcription.next_attempt_due_at
+    assert due_at is not None
+
+    transcription.claim_for(now=due_at, lease=LEASE)
+
+    assert transcription.status is TranscriptionStatus.PROCESSING
+    assert transcription.next_attempt_due_at is None
+
+
+def test_transcriptions_that_fail_together_spread_their_next_attempts() -> None:
+    waits = {
+        wait_before_next_attempt(uuid.UUID(int=index * 7919 << 64), after_attempt=1)
+        for index in range(200)
+    }
+
+    shortest, longest = within_the_spread_of(timedelta(seconds=30))
+    assert all(shortest <= wait <= longest for wait in waits)
+    assert max(waits) - min(waits) > timedelta(seconds=10)
+
+
+def test_one_transcription_waits_the_same_whenever_its_wait_is_asked() -> None:
+    transcription_id = uuid.uuid4()
+
+    assert wait_before_next_attempt(transcription_id, after_attempt=2) == wait_before_next_attempt(
+        transcription_id, after_attempt=2
+    )
+
+
+def test_a_progress_read_back_keeps_when_the_next_attempt_is_due() -> None:
+    due_at = NOW + timedelta(seconds=30)
+    transcription = Transcription(
+        transcription_id=uuid.uuid4(),
+        recording=recording_of(tracks=(A_TRACK,), lost_user_ids=frozenset()),
+        progress=replace(QUEUED_UNTRIED, attempts=1, next_attempt_due_at=due_at),
+        handed_over_at=NOW,
+    )
+
+    with pytest.raises(AttemptNotDueError):
+        transcription.claim_for(now=NOW, lease=LEASE)
