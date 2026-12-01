@@ -4,6 +4,7 @@ import io
 import threading
 from datetime import timedelta
 from importlib.metadata import version
+from pathlib import Path
 from typing import Self
 
 import av
@@ -11,6 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from faster_whisper import WhisperModel
+from transcript.config import MalformedVariableError
 from transcript.domain.recording import Language
 from transcript.domain.transcribe_recording import (
     Recognition,
@@ -46,7 +48,14 @@ class WhisperSpeechRecognizer:
     @classmethod
     def loaded(cls, model: str, *, revision: str, models_dir: str) -> Self:
         """The model of that size or name at that revision of its weights, downloaded into
-        `models_dir` the first time. It blocks: call it before the worker starts its loop."""
+        `models_dir` the first time. It blocks: call it before the worker starts its loop.
+        A local directory is refused: faster-whisper loads it as it is, whatever the
+        revision says, and the transcripts would record a revision they were not made by."""
+        if Path(model).is_dir():
+            raise MalformedVariableError(
+                "WHISPER_MODEL",
+                must_be="a model's size or its repository on Hugging Face, not a directory",
+            )
         return cls(
             WhisperModel(
                 model,

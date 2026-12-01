@@ -24,8 +24,9 @@ beside the first. Transcript already keeps its data in PostgreSQL.
   `queued` again, so the work of a killed worker is picked up by the next one.
 - **Each claim has an id, and every write of the claimed transcription names it**: the
   renewal, the final status with the phrases, the return to `queued`. A worker whose lease
-  ran out while it still worked finds its claim gone and writes nothing, so the next
-  worker's result stands alone. A fresh id rather than the number of the attempt: a
+  ran out while it still worked finds its claim gone, once the transcription was put back,
+  and writes nothing, so the next worker's result stands alone. Until it is put back, the
+  expired claim still holds it: no other worker can have claimed it. A fresh id rather than the number of the attempt: a
   transcription given back keeps its number, so the next claim would carry the same one.
 - **A worker stopped by a signal gives its transcription back**: `queued`, without counting
   the attempt, since nothing failed. It stops recognizing after the segment it is on rather

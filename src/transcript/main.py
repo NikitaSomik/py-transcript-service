@@ -155,6 +155,8 @@ async def _run_worker(config: WorkerConfig, stop: asyncio.Event) -> None:
         revision=config.whisper_model_revision,
         models_dir=config.whisper_models_dir,
     )
+    if stop.is_set():
+        return
     s3_client = new_s3_client(
         config.s3_url,
         region=config.s3_region,
@@ -163,8 +165,8 @@ async def _run_worker(config: WorkerConfig, stop: asyncio.Event) -> None:
     )
     clock = SystemClock()
     registry = new_registry()
-    async with new_pool(config.database_url) as pool:
-        with contextlib.closing(s3_client):
+    with contextlib.closing(s3_client):
+        async with new_pool(config.database_url) as pool:
             transcriptions = PostgreSQLTranscriptionQueue(
                 pool, answers_within=WORKER_POSTGRESQL_ANSWERS_WITHIN_SECONDS
             )

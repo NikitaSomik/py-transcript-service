@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from transcript.config import MalformedVariableError
 from transcript.domain.recording import Language
 from transcript.domain.transcribe_recording import UndecodableAudioError
 from transcript.domain.transcription import RecognizedBy
@@ -117,3 +118,10 @@ async def test_a_cancelled_recognition_stops_after_the_segment_it_is_on(
     cancelled = time.perf_counter() - started
 
     assert cancelled < whole / 2
+
+
+def test_a_model_in_a_local_directory_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(MalformedVariableError, match=r"^WHISPER_MODEL must be "):
+        WhisperSpeechRecognizer.loaded(
+            str(tmp_path), revision=SMALLEST_MODEL_REVISION, models_dir=str(tmp_path)
+        )

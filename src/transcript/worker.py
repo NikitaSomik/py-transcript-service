@@ -169,11 +169,11 @@ class Worker:
         if claim is None:
             raise TranscriptionNotProcessingError(transcription.id, transcription.status)
         try:
-            await self._count_queued()
             await self._run_holding_the_lease(transcription, claim)
         except asyncio.CancelledError:
             await self._release(claim)
             raise
+        await self._count_queued()
         return True
 
     async def run(self, stop: asyncio.Event) -> None:
@@ -234,9 +234,12 @@ class Worker:
         the claim is lost, which cancels the attempt beside it. A renewal the transcriptions
         do not answer is tried again on the next round, while the lease lasts. A claim that
         the attempt's own save gave up, with the renewal waiting on its lock, is not lost:
-        the renewal ends."""
+        the renewal ends. Each renewal is due `renew_every` after the last one began, so a
+        slow answer does not push the next one past the lease."""
+        renew_at = self._clock.now() + self._pace.renew_every
         while True:
-            await self._clock.sleep(self._pace.renew_every)
+            await self._clock.sleep(max(renew_at - self._clock.now(), timedelta()))
+            renew_at = self._clock.now() + self._pace.renew_every
             try:
                 await self._transcriptions.renew_lease(
                     claim, now=self._clock.now(), lease=self._pace.lease

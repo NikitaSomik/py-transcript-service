@@ -153,15 +153,24 @@ class _Required:
 def _listen_address(name: str, text: str) -> ListenAddress:
     must_be = "a host and a port, such as 0.0.0.0:8080"
     host, _, port = text.rpartition(":")
-    if host == "" or not port.isdigit() or not 0 < int(port) <= HIGHEST_PORT:
+    if host == "" or not _is_whole_number(port) or not 0 < int(port) <= HIGHEST_PORT:
         raise MalformedVariableError(name, must_be=must_be)
     return ListenAddress(host=host, port=int(port))
 
 
 def _seconds(name: str, text: str) -> timedelta:
-    if not text.isdigit() or int(text) == 0:
-        raise MalformedVariableError(name, must_be="a whole number of seconds above zero")
-    return timedelta(seconds=int(text))
+    must_be = "a whole number of seconds above zero"
+    if not _is_whole_number(text) or int(text) == 0:
+        raise MalformedVariableError(name, must_be=must_be)
+    try:
+        return timedelta(seconds=int(text))
+    except OverflowError as too_long:
+        raise MalformedVariableError(name, must_be=must_be) from too_long
+
+
+def _is_whole_number(text: str) -> bool:
+    """Digits 0 to 9 only: `isdigit` alone also takes "²", which `int` refuses."""
+    return text.isascii() and text.isdigit()
 
 
 def _commit_hash(name: str, text: str) -> str:

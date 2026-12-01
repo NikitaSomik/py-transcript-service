@@ -51,7 +51,14 @@ class S3AudioStore:
         self._bucket = bucket
 
     async def read(self, key: str, *, at_most_bytes: int) -> bytes:
-        return await asyncio.to_thread(self._read, key, at_most_bytes)
+        """Cancelled, it waits for the thread's read to end, bounded by the client's
+        timeouts, so that the client is never closed under it."""
+        reading = asyncio.ensure_future(asyncio.to_thread(self._read, key, at_most_bytes))
+        try:
+            return await asyncio.shield(reading)
+        except asyncio.CancelledError:
+            await asyncio.gather(reading, return_exceptions=True)
+            raise
 
     def _read(self, key: str, at_most_bytes: int) -> bytes:
         started = time.perf_counter()

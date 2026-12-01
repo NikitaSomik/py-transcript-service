@@ -15,9 +15,11 @@ measured here yet.
 ## Decision
 
 - **Recognition runs inside Transcript's worker with faster-whisper**, behind a port in the
-  domain, `SpeechRecognizer`: it takes the key of one track's audio and the language or
-  none, and returns the language and the phrases with their offsets. faster-whisper is
-  its adapter; no type of the library leaves it.
+  domain, `SpeechRecognizer`: it takes one track's audio, which `AudioStore` read by its
+  key, and the language or none, and returns the language and the phrases with their
+  offsets; it also tells how long the audio lasts without decoding it, and what it is
+  (model, revision, engine). faster-whisper is its adapter; no type of the library leaves
+  it.
 - **The model's size is chosen by a measurement**, not in advance: a sample of recordings
   in the three languages, run with each size on the machine Transcript runs on, compared
   on speed and on the errors a reader would notice. The result is a dated note here; the

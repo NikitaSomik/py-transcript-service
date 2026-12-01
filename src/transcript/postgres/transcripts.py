@@ -63,7 +63,9 @@ class PostgreSQLTranscripts:
                 )
                 row = await cursor.fetchone()
                 phrases: list[_PhraseRow] = []
-                if row is not None:
+                # Phrases are read only of a transcription read as `done`: they are committed
+                # with it, so a `processing` one read here never shows phrases written since.
+                if row is not None and row.status == "done":
                     async with connection.cursor(row_factory=class_row(_PhraseRow)) as phrase_rows:
                         await phrase_rows.execute(
                             "SELECT user_id, started_at, ended_at, text FROM transcription_phrases"

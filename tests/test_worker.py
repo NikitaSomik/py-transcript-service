@@ -149,8 +149,12 @@ def warnings_of(logs: io.StringIO) -> list[object]:
 
 
 async def until_waiting_on_a_lock(database_url: str, *, sessions: int) -> None:
-    """Return once this many sessions of the database wait on a lock."""
-    async with await psycopg.AsyncConnection.connect(database_url, autocommit=True) as watcher:
+    """Return once this many sessions of the database wait on a lock; fail after five
+    seconds."""
+    async with (
+        asyncio.timeout(5),
+        await psycopg.AsyncConnection.connect(database_url, autocommit=True) as watcher,
+    ):
         while True:
             cursor = await watcher.execute(
                 "SELECT count(*) FROM pg_stat_activity"

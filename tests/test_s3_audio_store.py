@@ -1,3 +1,4 @@
+import asyncio
 import os
 import uuid
 from collections.abc import Iterator
@@ -67,7 +68,9 @@ def store_of(url: str, bucket: str, *, credentials: S3Credentials = CREDENTIALS)
 
 async def test_the_audio_under_a_key_is_read(bucket: Bucket) -> None:
     key = f"recordings/{uuid.uuid4()}/TR_AMkÖne.ogg"
-    bucket.client.put_object(Bucket=bucket.name, Key=key, Body=b"OggS audio")
+    await asyncio.to_thread(
+        bucket.client.put_object, Bucket=bucket.name, Key=key, Body=b"OggS audio"
+    )
 
     assert (
         await store_of(bucket.url, bucket.name).read(key, at_most_bytes=ANY_SIZE) == b"OggS audio"
@@ -76,7 +79,9 @@ async def test_the_audio_under_a_key_is_read(bucket: Bucket) -> None:
 
 async def test_audio_of_exactly_the_size_allowed_is_read(bucket: Bucket) -> None:
     key = f"recordings/{uuid.uuid4()}/TR_full.ogg"
-    bucket.client.put_object(Bucket=bucket.name, Key=key, Body=b"OggS audio")
+    await asyncio.to_thread(
+        bucket.client.put_object, Bucket=bucket.name, Key=key, Body=b"OggS audio"
+    )
 
     content = await store_of(bucket.url, bucket.name).read(key, at_most_bytes=len(b"OggS audio"))
 
@@ -85,7 +90,9 @@ async def test_audio_of_exactly_the_size_allowed_is_read(bucket: Bucket) -> None
 
 async def test_audio_larger_than_allowed_is_refused_with_its_size(bucket: Bucket) -> None:
     key = f"recordings/{uuid.uuid4()}/TR_huge.ogg"
-    bucket.client.put_object(Bucket=bucket.name, Key=key, Body=b"OggS audio")
+    await asyncio.to_thread(
+        bucket.client.put_object, Bucket=bucket.name, Key=key, Body=b"OggS audio"
+    )
 
     with pytest.raises(AudioTooLargeError) as too_large:
         await store_of(bucket.url, bucket.name).read(key, at_most_bytes=len(b"OggS audio") - 1)
