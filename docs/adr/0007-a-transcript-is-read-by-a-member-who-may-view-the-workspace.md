@@ -15,7 +15,7 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
 
 - **A transcript is read with `GET /api/v1/meetings/{id}/transcript`**, behind the same
   origin; nginx sends that path to Transcript and the rest of `/api/v1/meetings` to Meet
-  (monolith 0039). The answer is a JSON:API document with the status, the users whose
+  (monolith 0041). The answer is a JSON:API document with the status, the users whose
   audio was lost and, once it is `done`, the language and the phrases. Until Meet has
   handed the recording over, the meeting has no transcript yet and the answer is `404`; the
   page knows from Meet that the meeting was recorded and has ended.
@@ -23,7 +23,7 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
   never holds the private key. PyJWT checks it, with RS256 as the only algorithm it takes,
   an expiry and a user id in `sub` required.
 - **Every member of the workspace may read its transcripts**: Transcript asks the
-  monolith's meeting-access endpoint with its own service token (monolith 0040) and needs
+  monolith's meeting-access endpoint with its own service token (monolith 0042) and needs
   `view`. A meeting without a transcript, a workspace the user is not a member of and a
   user without `view` are all `404`.
   *Extended on 2026-12-01, in ticket 024: the transcript's workspace is read first and the
