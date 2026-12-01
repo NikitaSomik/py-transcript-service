@@ -55,10 +55,11 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
 ## Consequences
 
 - Reading a transcript costs one call to the monolith, like reading a meeting in Meet.
-  *Superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md): one call per member and workspace in five minutes.*
+  *Superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md): an answer with permissions makes one call per member and workspace in five minutes, a refusal one in thirty seconds, and a failed call is not kept.*
 - The transcript's workspace is found before the monolith is asked, since it names whom
-  to ask: while the monolith is down, a meeting with a transcript answers `503` and one
-  without answers `404`, and the two take different times. Meet reads a meeting the same
+  to ask: while the monolith is down, a meeting with a transcript answers `503` unless an
+  answer for its reader is still kept, and one without answers `404`, and the two take
+  different times. Meet reads a meeting the same
   way; what leaks is that a meeting id has a transcript, not what it says.
 - A reader who stays on the page sees `processing` until they reload it.
 - Revisit the push when readers say they miss that a transcript is ready, or when a second
