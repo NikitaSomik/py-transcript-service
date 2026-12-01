@@ -235,7 +235,7 @@ class TranscribeRecording:
             level, message = logging.WARNING, "transcription failed: a track cannot be transcribed"
             log["cause"] = str(unreadable)
         except AudioStoreUnavailableError as unavailable:
-            transcription.fail_attempt()
+            transcription.fail_attempt(now=self._clock.now())
             level, message = logging.WARNING, "the attempt failed: the S3 storage did not answer"
             log["cause"] = str(unavailable)
         else:

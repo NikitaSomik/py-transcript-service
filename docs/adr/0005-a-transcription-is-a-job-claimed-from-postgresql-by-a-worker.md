@@ -36,6 +36,13 @@ beside the first. Transcript already keeps its data in PostgreSQL.
 - **A transient failure (the S3 storage or the database not answering, the worker killed) is tried
   again, three times in all**; after the third the transcription is `failed`. A file that
   cannot be decoded, or a track longer than a meeting can be, is `failed` at once.
+  *Extended on 2026-12-01, in ticket 042: a failed attempt before the last makes the next
+  one wait, about 30 s after the first and 2 min after the second, each longer or shorter
+  by up to a fifth, drawn from the transcription's id so that transcriptions that failed
+  together do not come back together. A worker claims the oldest `queued` transcription
+  whose next attempt is due; a newer one is claimed while an older one waits. Without the
+  wait, a storage down for a minute spent all three attempts in seconds, and Meet hands a
+  recording over once. A transcription given back by a stopped worker does not wait.*
 - **An error nothing expects fails the attempt, not the worker**: the worker logs it with
   its traceback, counts the attempt as failed and goes on to the next transcription. A
   transcription that breaks the model every time is `failed` after three attempts, without

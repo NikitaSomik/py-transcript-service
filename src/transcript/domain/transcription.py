@@ -1,3 +1,4 @@
+import hashlib
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -9,6 +10,14 @@ from transcript.domain.recording import Language, Recording
 
 MOST_ATTEMPTS = 3
 """A transcription is tried this many times in all; a failure of the last attempt is final."""
+
+WAITS_BEFORE_NEXT_ATTEMPT = (timedelta(seconds=30), timedelta(minutes=2))
+"""How long a transcription waits after its first and its second failed attempt, sized to
+a restart of the S3 storage or a short break of the network."""
+
+WAIT_SPREAD = 0.2
+"""Each wait is longer or shorter by up to this share, so that transcriptions that failed
+together do not come back together."""
 
 
 class TranscriptionStatus(StrEnum):
@@ -34,6 +43,13 @@ class TranscriptionNotQueuedError(Exception):
 class TranscriptionNotProcessingError(Exception):
     def __init__(self, transcription_id: UUID, status: TranscriptionStatus) -> None:
         super().__init__(f"transcription {transcription_id} is {status}, not processing")
+
+
+class AttemptNotDueError(Exception):
+    def __init__(self, transcription_id: UUID, next_attempt_due_at: datetime) -> None:
+        super().__init__(
+            f"the next attempt at transcription {transcription_id} is due at {next_attempt_due_at}"
+        )
 
 
 class LeaseNotExpiredError(Exception):
@@ -64,12 +80,13 @@ class RecognizedBy:
 
 @dataclass(frozen=True, kw_only=True)
 class Progress:
-    """Where a transcription stands: its status, the attempts made so far, and the claim of
-    the one running."""
+    """Where a transcription stands: its status, the attempts made so far, the claim of the
+    one running, and, after a failed attempt, when the next one is due."""
 
     status: TranscriptionStatus
     attempts: int
     claim: Claim | None
+    next_attempt_due_at: datetime | None = None
 
 
 QUEUED_UNTRIED = Progress(status=TranscriptionStatus.QUEUED, attempts=0, claim=None)
@@ -135,6 +152,12 @@ class Transcription:
         return self._progress.claim
 
     @property
+    def next_attempt_due_at(self) -> datetime | None:
+        """When a `queued` transcription may be claimed again after a failed attempt; `None`
+        when it may be claimed at once."""
+        return self._progress.next_attempt_due_at
+
+    @property
     def handed_over_at(self) -> datetime | None:
         """When Meet handed the recording over; `None` until the transcription is stored."""
         return self._handed_over_at
@@ -161,6 +184,9 @@ class Transcription:
         self._refuse_final()
         if self.status is not TranscriptionStatus.QUEUED:
             raise TranscriptionNotQueuedError(self._id, self.status)
+        due_at = self.next_attempt_due_at
+        if due_at is not None and now < due_at:
+            raise AttemptNotDueError(self._id, due_at)
         claim = Claim(id=uuid4(), lease_expires_at=now + lease)
         self._progress = Progress(
             status=TranscriptionStatus.PROCESSING, attempts=self.attempts + 1, claim=claim
@@ -188,21 +214,26 @@ class Transcription:
         self._recognized_by = recognized_by
         self._finished_at = now
 
-    def fail_attempt(self) -> None:
-        """The attempt failed for a reason that may pass: `queued` again, or `failed` when it
-        was the last attempt."""
+    def fail_attempt(self, *, now: datetime) -> None:
+        """The attempt failed for a reason that may pass: `queued` again, due after a wait
+        that grows with each attempt, or `failed` when it was the last attempt."""
         self._processing_claim()
-        status = TranscriptionStatus.QUEUED
         if self.attempts >= MOST_ATTEMPTS:
-            status = TranscriptionStatus.FAILED
-        self._progress = replace(self._progress, status=status, claim=None)
+            self._progress = replace(self._progress, status=TranscriptionStatus.FAILED, claim=None)
+            return
+        self._progress = Progress(
+            status=TranscriptionStatus.QUEUED,
+            attempts=self.attempts,
+            claim=None,
+            next_attempt_due_at=now + wait_before_next_attempt(self._id, attempts=self.attempts),
+        )
 
     def lease_ran_out(self, *, now: datetime) -> None:
         """The worker holding it stopped renewing: the attempt counts as failed."""
         claim = self._processing_claim()
         if now < claim.lease_expires_at:
             raise LeaseNotExpiredError(self._id, claim.lease_expires_at)
-        self.fail_attempt()
+        self.fail_attempt(now=now)
 
     def release(self) -> None:
         """The worker gives it back unfinished, without a failure: `queued`, and the attempt
@@ -214,7 +245,9 @@ class Transcription:
 
     def fail(self) -> None:
         self._refuse_final()
-        self._progress = replace(self._progress, status=TranscriptionStatus.FAILED, claim=None)
+        self._progress = replace(
+            self._progress, status=TranscriptionStatus.FAILED, claim=None, next_attempt_due_at=None
+        )
 
     def _refuse_final(self) -> None:
         if self.status in FINAL_STATUSES:
@@ -226,3 +259,11 @@ class Transcription:
         if self.status is not TranscriptionStatus.PROCESSING or claim is None:
             raise TranscriptionNotProcessingError(self._id, self.status)
         return claim
+
+
+def wait_before_next_attempt(transcription_id: UUID, *, attempts: int) -> timedelta:
+    """The wait after the transcription's failed attempt number `attempts`, spread by its
+    id: the same transcription waits the same, two transcriptions differ."""
+    drawn = hashlib.sha256(f"{transcription_id}:{attempts}".encode()).digest()
+    share = int.from_bytes(drawn[:8]) / 2**64
+    return WAITS_BEFORE_NEXT_ATTEMPT[attempts - 1] * (1 + WAIT_SPREAD * (2 * share - 1))

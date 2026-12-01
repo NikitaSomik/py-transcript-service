@@ -34,6 +34,7 @@ class _TranscriptionRow:
     attempts: int
     claim_id: UUID | None
     lease_expires_at: datetime | None
+    next_attempt_due_at: datetime | None
     created_at: datetime
 
 
@@ -68,7 +69,7 @@ class PostgreSQLRefusedError(Exception):
 
 _SELECT_TRANSCRIPTIONS = sql.SQL(
     "SELECT id, meeting_id, workspace_id, language, status, attempts, claim_id,"
-    " lease_expires_at, created_at FROM transcriptions"
+    " lease_expires_at, next_attempt_due_at, created_at FROM transcriptions"
 )
 
 
@@ -107,9 +108,10 @@ class PostgreSQLTranscriptionQueue:
                 cursor,
                 sql.SQL(
                     "{} WHERE status = 'queued'"
+                    " AND (next_attempt_due_at IS NULL OR next_attempt_due_at <= %s)"
                     " ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
                 ).format(_SELECT_TRANSCRIPTIONS),
-                (),
+                (now,),
             )
             if not rows:
                 return None
@@ -130,10 +132,10 @@ class PostgreSQLTranscriptionQueue:
             transcription.release()
             await self._write_progress(cursor, transcription)
 
-    async def fail_attempt(self, claim: Claim) -> Transcription:
+    async def fail_attempt(self, claim: Claim, *, now: datetime) -> Transcription:
         async with self._transaction(f"fail the attempt of claim {claim.id}") as cursor:
             transcription = await self._held_by(cursor, claim)
-            transcription.fail_attempt()
+            transcription.fail_attempt(now=now)
             await self._write_progress(cursor, transcription)
         return transcription
 
@@ -249,7 +251,10 @@ class PostgreSQLTranscriptionQueue:
                 lost_user_ids=lost_user_ids,
             ),
             progress=Progress(
-                status=TranscriptionStatus(row.status), attempts=row.attempts, claim=claim
+                status=TranscriptionStatus(row.status),
+                attempts=row.attempts,
+                claim=claim,
+                next_attempt_due_at=row.next_attempt_due_at,
             ),
             handed_over_at=row.created_at,
         )
@@ -273,7 +278,8 @@ class PostgreSQLTranscriptionQueue:
             )
         await cursor.execute(
             "UPDATE transcriptions SET status = %s, attempts = %s, claim_id = %s,"
-            " lease_expires_at = %s, finished_at = %s, transcript_language = %s,"
+            " lease_expires_at = %s, next_attempt_due_at = %s, finished_at = %s,"
+            " transcript_language = %s,"
             " recognized_by_model = %s, recognized_by_revision = %s, recognized_by_engine = %s"
             " WHERE id = %s",
             (
@@ -281,6 +287,7 @@ class PostgreSQLTranscriptionQueue:
                 transcription.attempts,
                 claim_id,
                 lease_expires_at,
+                transcription.next_attempt_due_at,
                 transcription.finished_at,
                 transcription.transcript_language,
                 *recognized_by_columns,

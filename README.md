@@ -22,7 +22,7 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | Where does the audio come from? | From meetings only: Meet hands a recording over on `POST /internal/v1/recordings` with a token both hold, once the meeting has ended; the same meeting again changes nothing | [0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md) |
 | What is a transcript? | One per meeting; each participant's track recognized on its own, phrases named by who said them, with no way to delete one in v1: a request to delete is carried out by hand | [0003](docs/adr/0003-a-transcript-belongs-to-its-meeting.md) |
 | What recognizes speech? | faster-whisper, locally, behind `SpeechRecognizer`; without a chosen language, the likeliest of English, German and Ukrainian; a track over 240 minutes refused before it is decoded, a file over their size before it is read; the model's size chosen by a measurement, its weights pinned to a revision, and each transcript recording what recognized it | [0004](docs/adr/0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) |
-| How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease it renews and three tries; a worker whose lease ran out writes nothing; a stopped worker gives its transcription back; an unexpected error fails the attempt, not the worker | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
+| How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease it renews and three tries, the next after about 30 s, then 2 min; a worker whose lease ran out writes nothing; a stopped worker gives its transcription back; an unexpected error fails the attempt, not the worker | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
 | Where is the audio kept? | In storage reached through the S3 API only; RustFS in development; `/ready` checks it with an anonymous request | [0011](docs/adr/0011-recordings-are-kept-in-s3-storage-run-by-rustfs-in-development.md) |
 | What happens to the audio? | Read through `AudioStore`, deleted once the transcription is final; a deletion that fails is done later by the worker | [0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) |
 | Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith with Transcript's own token; the access token verified with the monolith's public key, RS256 only; `404` out of reach, `503` when the monolith is down; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md) |
@@ -71,8 +71,9 @@ Its values are checked after the token.
 
 ### Transcribing a recording
 
-The worker claims the oldest `queued` transcription with `FOR UPDATE SKIP LOCKED`, so two
-workers take two transcriptions and neither waits on the other. The claim marks it
+The worker claims the oldest `queued` transcription whose next attempt is due with
+`FOR UPDATE SKIP LOCKED`, so two workers take two transcriptions and neither waits on the
+other. The claim marks it
 `processing`, counts an attempt and holds it for a lease (`LEASE_SECONDS`), which the
 worker renews every `LEASE_RENEWED_EVERY_SECONDS` while it works. For each track it reads
 the file from the S3 storage, refuses one larger than 240 minutes at 128 kbit/s before
@@ -87,10 +88,10 @@ the most speech.
 |---|---|
 | Every track recognized, silent ones included | `done`; with every track silent, no phrases |
 | A file missing, one that cannot be decoded, a track over 240 minutes or its size in bytes | `failed` at once |
-| The S3 storage does not answer | `queued` again; `failed` on the third attempt |
-| An error nothing expects, such as a bug in the model | Logged with its traceback; `queued` again, `failed` on the third attempt; the worker goes on |
-| PostgreSQL does not answer, or the worker is killed | Its lease runs out and the next round puts it back: `queued`, or `failed` on the third attempt |
-| The worker is stopped by `SIGTERM` | It stops recognizing after the segment it is on and gives the transcription back: `queued`, the attempt not counted |
+| The S3 storage does not answer | `queued` again, its next attempt due after about 30 s, then 2 min; `failed` on the third attempt |
+| An error nothing expects, such as a bug in the model | Logged with its traceback; `queued` again after the same wait, `failed` on the third attempt; the worker goes on |
+| PostgreSQL does not answer, or the worker is killed | Its lease runs out and the next round puts it back: `queued` after the same wait, or `failed` on the third attempt |
+| The worker is stopped by `SIGTERM` | It stops recognizing after the segment it is on and gives the transcription back: `queued`, claimed again at once, the attempt not counted |
 
 A worker whose lease ran out while it still worked writes nothing: every write names its
 claim, and a claim that no longer holds the transcription is refused, so the phrases are
