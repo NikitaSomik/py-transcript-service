@@ -1,5 +1,7 @@
 import asyncio
 import os
+import socket
+import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -132,3 +134,22 @@ async def test_an_s3_storage_that_refuses_the_keys_is_unavailable(bucket: Bucket
         await store_of(bucket.url, bucket.name, credentials=wrong).read(
             "recordings/a.ogg", at_most_bytes=ANY_SIZE
         )
+
+
+async def test_a_read_cancelled_again_while_it_waits_for_its_thread_still_waits_for_it() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        silent.settimeout(5)
+        store = store_of(f"http://127.0.0.1:{silent.getsockname()[1]}", "recordings")
+        reading = asyncio.create_task(store.read("recordings/a.ogg", at_most_bytes=ANY_SIZE))
+        connection, _ = await asyncio.to_thread(silent.accept)
+        with connection:
+            cancelled_at = time.perf_counter()
+            reading.cancel()
+            await asyncio.sleep(0)
+            reading.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await reading
+
+    # The client tries twice, and its second try waits out a whole read timeout after the
+    # cancellation: returning sooner means the thread was left reading.
+    assert time.perf_counter() - cancelled_at >= 0.5

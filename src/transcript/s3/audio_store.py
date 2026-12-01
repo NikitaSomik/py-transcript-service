@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import time
 from contextlib import closing
 from typing import TYPE_CHECKING
@@ -51,13 +52,13 @@ class S3AudioStore:
         self._bucket = bucket
 
     async def read(self, key: str, *, at_most_bytes: int) -> bytes:
-        """Cancelled, it waits for the thread's read to end, bounded by the client's
-        timeouts, so that the client is never closed under it."""
+        """Cancelled, even again while it waits, it waits for the thread's read to end,
+        bounded by the client's timeouts, so that the client is never closed under it."""
         reading = asyncio.ensure_future(asyncio.to_thread(self._read, key, at_most_bytes))
         try:
             return await asyncio.shield(reading)
         except asyncio.CancelledError:
-            await asyncio.gather(reading, return_exceptions=True)
+            await _until_done(reading)
             raise
 
     def _read(self, key: str, at_most_bytes: int) -> bytes:
@@ -90,3 +91,13 @@ def _unavailable(key: str, *, started: float, cause: str) -> AudioStoreUnavailab
 
 def _named(error: BotoCoreError) -> str:
     return f"{type(error).__name__}: {error}"
+
+
+async def _until_done(reading: "asyncio.Future[bytes]") -> None:
+    """Wait for `reading` to end, however often the wait is cancelled, and drop its outcome:
+    the caller was cancelled and takes none, and an outcome left unread is reported."""
+    while not reading.done():
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait({reading})
+    if not reading.cancelled():
+        reading.exception()
