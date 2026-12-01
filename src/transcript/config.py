@@ -107,11 +107,11 @@ def worker_config(environ: Mapping[str, str]) -> WorkerConfig:
     if lease_lasts > LONGEST_LEASE:
         raise MalformedVariableError("LEASE_SECONDS", must_be="a day at most")
     lease_renewed_every = _seconds("LEASE_RENEWED_EVERY_SECONDS", renewed_every)
-    # Twice a lease at least: a renewal PostgreSQL does not answer is tried again before the
-    # lease runs out.
-    if lease_renewed_every * 2 > lease_lasts:
+    # More than twice a lease: a renewal PostgreSQL does not answer is tried again before the
+    # lease runs out, not at the instant it does.
+    if lease_renewed_every >= lease_lasts / 2:
         raise MalformedVariableError(
-            "LEASE_RENEWED_EVERY_SECONDS", must_be="half of LEASE_SECONDS at most"
+            "LEASE_RENEWED_EVERY_SECONDS", must_be="less than half of LEASE_SECONDS"
         )
     return WorkerConfig(
         metrics_listen=_listen_address("METRICS_LISTEN_ADDR", metrics_listen),

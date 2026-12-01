@@ -158,12 +158,15 @@ def test_the_worker_reads_every_variable_it_needs() -> None:
     )
 
 
-def test_the_worker_takes_a_lease_of_a_day_renewed_every_half_of_it() -> None:
+def test_the_worker_takes_a_lease_of_a_day_renewed_just_under_half_of_it() -> None:
     config = worker_config(
-        {**WORKER_ENVIRONMENT, "LEASE_SECONDS": "86400", "LEASE_RENEWED_EVERY_SECONDS": "43200"}
+        {**WORKER_ENVIRONMENT, "LEASE_SECONDS": "86400", "LEASE_RENEWED_EVERY_SECONDS": "43199"}
     )
 
-    assert (config.lease, config.lease_renewed_every) == (timedelta(days=1), timedelta(hours=12))
+    assert (config.lease, config.lease_renewed_every) == (
+        timedelta(days=1),
+        timedelta(hours=12, seconds=-1),
+    )
 
 
 def test_the_worker_takes_an_s3_url_ending_in_a_slash_and_a_bucket_with_dots() -> None:
@@ -221,6 +224,12 @@ def test_the_worker_names_every_missing_variable_at_once() -> None:
         pytest.param("LEASE_RENEWED_EVERY_SECONDS", "300", id="renewal as long as the lease"),
         pytest.param(
             "LEASE_RENEWED_EVERY_SECONDS", "151", id="renewal past half the lease, one try a lease"
+        ),
+        pytest.param(
+            "LEASE_RENEWED_EVERY_SECONDS", "150", id="renewal of half the lease, retried at expiry"
+        ),
+        pytest.param(
+            "LEASE_RENEWED_EVERY_SECONDS", "5" + "0" * 13, id="renewal too long to double"
         ),
         pytest.param("LEASE_SECONDS", "86401", id="lease longer than a day"),
         pytest.param("S3_URL", "http://rustfs:9000/recordings", id="s3 url with a path"),
