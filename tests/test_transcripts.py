@@ -455,6 +455,7 @@ async def test_a_postgresql_that_is_down_is_answered_503(
         "refused: PostgreSQL did not answer for the transcript",
         str(meeting_id),
     )
+    assert refused["operation"] == "find the workspace of the transcript"
     assert monolith.asked == []
 
 
@@ -578,3 +579,54 @@ async def test_a_done_transcript_without_speech_and_without_a_chosen_language_ha
         [],
     )
     assert attributes["finished_at"] == "2026-12-01T10:44:52+00:00"
+
+
+async def a_done_transcript_with_its_phrases_locked(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> httpx.Response:
+    """The answer to a GET of a done transcript while another transaction holds the table
+    of phrases, so that a read of them does not answer."""
+    meeting_id = uuid.uuid4()
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        await transcribed(
+            migrated_database,
+            speech_by_key={
+                key_of(FIRST_TRACK): Speech(phrases=((0.2, 2.5, "Grüß Gott"),)),
+                key_of(SECOND_TRACK): Speech(),
+            },
+            finished_at=datetime(2026, 12, 1, 10, 44, 52, tzinfo=UTC),
+        )
+        with psycopg.connect(migrated_database) as holder:
+            holder.execute("LOCK TABLE transcription_phrases IN ACCESS EXCLUSIVE MODE")
+            return await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+
+
+async def test_a_user_out_of_reach_is_answered_404_without_the_phrases_being_read(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    monolith.answers_permissions()
+
+    response = await a_done_transcript_with_its_phrases_locked(migrated_database, s3_up, monolith)
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert_refused(response, NOT_FOUND)
+    assert len(monolith.asked) == 1
+
+
+async def test_the_phrases_are_read_once_the_monolith_allows_view(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith, logs: io.StringIO
+) -> None:
+    monolith.answers_permissions("view")
+
+    response = await a_done_transcript_with_its_phrases_locked(migrated_database, s3_up, monolith)
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert_refused(response, SERVICE_UNAVAILABLE)
+    assert len(monolith.asked) == 1
+    [refused] = logged(logs, "transcript.http.jsonapi")
+    assert (refused["message"], refused["operation"]) == (
+        "refused: PostgreSQL did not answer for the transcript",
+        "read the transcript",
+    )
