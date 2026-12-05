@@ -97,7 +97,8 @@ class Transcript:
                 answers_within=ANSWERS_WITHIN_IN_TESTS,
                 client=self._monolith_client,
             ),
-            now=SystemClock().now,
+            wall_clock=SystemClock().now,
+            monotonic_clock=time.monotonic,
             registry=registry,
         )
         self._running = AsyncExitStack()

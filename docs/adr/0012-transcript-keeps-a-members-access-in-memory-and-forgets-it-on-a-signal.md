@@ -44,8 +44,10 @@ and `MonolithAccess` answers it over HTTP with a timeout.
   minutes.
 - **Keys (step 2).** Once the endpoint is asked with the member's access token (monolith
   0045), the protocol takes the token instead of the user id, and answers are kept per
-  token and workspace. The cache then reads the wall clock, not a monotonic one, since the
-  token's expiry that caps an answer is a moment on it. A token the monolith refuses is
+  token and workspace. An answer's lifetime runs on the monotonic clock; the wall clock is
+  read once, when the answer is kept, to cap it by the token's expiry, which is a moment on
+  it. Setting the wall clock back neither lengthens an answer nor brings back one that
+  expired, and an answer found expired is forgotten at once. A token the monolith refuses is
   `AccessTokenRefusedError`, answered `401` and not kept.
 - **"Keeps no copy" means no copy in the database.** Transcript still stores no members,
   roles or plans; an answer kept in memory, for minutes, is a cache of the monolith's
