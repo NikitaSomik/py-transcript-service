@@ -27,7 +27,9 @@ class _TokenIn:
 @dataclass(frozen=True, kw_only=True)
 class _KeptAnswer:
     access: MemberAccess
-    until: datetime
+    # On the monotonic clock: setting the wall clock back neither lengthens an answer nor
+    # brings back one that expired.
+    until: float
 
 
 class AccessCache:
@@ -37,10 +39,16 @@ class AccessCache:
     not give, or a token it refused, is not kept."""
 
     def __init__(
-        self, monolith: Access, *, now: Callable[[], datetime], registry: CollectorRegistry
+        self,
+        monolith: Access,
+        *,
+        wall_clock: Callable[[], datetime],
+        monotonic_clock: Callable[[], float],
+        registry: CollectorRegistry,
     ) -> None:
         self._monolith = monolith
-        self._now = now
+        self._wall_clock = wall_clock
+        self._monotonic_clock = monotonic_clock
         self._answers: dict[_TokenIn, _KeptAnswer] = {}
         self._calls: dict[_TokenIn, asyncio.Task[MemberAccess]] = {}
         self._hits = Counter(
@@ -97,7 +105,10 @@ class AccessCache:
 
     def _find_kept(self, asked: _TokenIn) -> MemberAccess | None:
         kept = self._answers.get(asked)
-        if kept is None or kept.until <= self._now():
+        if kept is None:
+            return None
+        if kept.until <= self._monotonic_clock():
+            del self._answers[asked]
             return None
         return kept.access
 
@@ -114,13 +125,15 @@ class AccessCache:
         lifetime = REFUSAL_IS_KEPT_FOR
         if access.permissions:
             lifetime = MEMBER_ACCESS_IS_KEPT_FOR
-        until = min(self._now() + lifetime, token.expires_at)
+        # The token's expiry is a moment on the wall clock, read once to cap the lifetime.
+        lifetime = min(lifetime, token.expires_at - self._wall_clock())
+        until = self._monotonic_clock() + lifetime.total_seconds()
         self._answers[asked] = _KeptAnswer(access=access, until=until)
         return access
 
     async def _sweep_at_every(self, ticks: AsyncIterator[None]) -> None:
         async for _ in ticks:
-            now = self._now()
+            now = self._monotonic_clock()
             expired = [asked for asked, kept in self._answers.items() if kept.until <= now]
             for asked in expired:
                 del self._answers[asked]

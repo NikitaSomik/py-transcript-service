@@ -48,14 +48,25 @@ VIEWERS_TOKEN = token_of(VIEWER)
 
 
 class Clock:
-    def __init__(self) -> None:
-        self._now = TEN_O_CLOCK
+    """The wall clock and the monotonic one, which move together until the wall clock is
+    set back, as NTP may do."""
 
-    def now(self) -> datetime:
-        return self._now
+    def __init__(self) -> None:
+        self._wall = TEN_O_CLOCK
+        self._monotonic = 1000.0
+
+    def wall(self) -> datetime:
+        return self._wall
+
+    def monotonic(self) -> float:
+        return self._monotonic
 
     def passes(self, seconds: float) -> None:
-        self._now += timedelta(seconds=seconds)
+        self._wall += timedelta(seconds=seconds)
+        self._monotonic += seconds
+
+    def is_set_back(self, seconds: float) -> None:
+        self._wall -= timedelta(seconds=seconds)
 
 
 class FakeAccess:
@@ -159,7 +170,12 @@ class Stand:
         self.monolith = FakeAccess()
         self.clock = Clock()
         self.registry = CollectorRegistry()
-        self.cache = AccessCache(self.monolith, now=self.clock.now, registry=self.registry)
+        self.cache = AccessCache(
+            self.monolith,
+            wall_clock=self.clock.wall,
+            monotonic_clock=self.clock.monotonic,
+            registry=self.registry,
+        )
 
     def counted(self, metric: str) -> float:
         return self.registry.get_sample_value(f"transcript_access_{metric}_total") or 0.0
@@ -306,6 +322,34 @@ async def test_a_refusal_is_not_kept_past_the_expiry_of_the_token(
     await stand.cache.of_member(workspace_id, expiring)
 
     assert stand.monolith.times_asked_for(workspace_id, expiring) == calls
+
+
+async def test_a_wall_clock_set_back_does_not_lengthen_a_kept_answer(stand: Stand) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+
+    await stand.cache.of_member(workspace_id, OWNERS_TOKEN)
+    stand.clock.passes(5 * 60)
+    stand.clock.is_set_back(10 * 60)
+    await stand.cache.of_member(workspace_id, OWNERS_TOKEN)
+
+    assert stand.monolith.times_asked_for(workspace_id, OWNERS_TOKEN) == 2
+
+
+async def test_an_answer_found_expired_is_forgotten_even_when_the_call_after_it_is_refused(
+    stand: Stand,
+) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+    logging_out = token_of(OWNER)
+    await stand.cache.of_member(workspace_id, logging_out)
+    stand.clock.passes(5 * 60)
+    stand.monolith.refuses(logging_out)
+
+    with pytest.raises(AccessTokenRefusedError):
+        await stand.cache.of_member(workspace_id, logging_out)
+
+    assert stand.cache.count_kept() == 0
 
 
 async def test_a_token_the_monolith_refuses_is_not_kept_and_the_next_read_asks_again(
