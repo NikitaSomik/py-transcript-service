@@ -1,16 +1,18 @@
 import re
+from datetime import UTC, datetime
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
+from transcript.domain.access import AccessToken
 from transcript.domain.recording import HIGHEST_USER_ID, UserId
 
 _A_USER_ID = re.compile(r"[0-9]+")
 
 
 class InvalidAccessTokenError(Exception):
-    """Every token Transcript does not take: forged, expired, without an expiry, signed with
-    anything but RS256, or naming no user."""
+    """Every token Transcript does not take: forged, expired, without an expiry or with one
+    past the years Python counts, signed with anything but RS256, or naming no user."""
 
 
 class AccessTokenVerifier:
@@ -20,8 +22,9 @@ class AccessTokenVerifier:
     def __init__(self, public_key: RSAPublicKey) -> None:
         self._public_key = public_key
 
-    def user_of(self, token: str) -> UserId:
-        """The user the token names in `sub`, once its signature and expiry hold."""
+    def verify(self, token: str) -> AccessToken:
+        """The token with the user it names in `sub` and its expiry, once its signature and
+        expiry hold."""
         try:
             claims = jwt.decode(
                 token,
@@ -42,4 +45,16 @@ class AccessTokenVerifier:
         user_id = int(subject)
         if not 0 < user_id <= HIGHEST_USER_ID:
             raise InvalidAccessTokenError("its sub is not a user id")
-        return UserId(user_id)
+        return AccessToken(raw=token, user_id=UserId(user_id), expires_at=_expiry_of(claims))
+
+
+def _expiry_of(claims: dict[str, object]) -> datetime:
+    """PyJWT has checked that `exp` is a number in the future, not that it is a year a
+    `datetime` holds."""
+    expiry = claims["exp"]
+    if not isinstance(expiry, int | float):
+        raise InvalidAccessTokenError("its exp is not a number")
+    try:
+        return datetime.fromtimestamp(expiry, UTC)
+    except (OverflowError, ValueError, OSError) as error:
+        raise InvalidAccessTokenError(f"its exp is out of range: {error}") from error

@@ -4,7 +4,6 @@ import functools
 import logging
 import os
 import sys
-import time
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 
@@ -113,7 +112,8 @@ async def _serve_api(config: ApiConfig) -> None:
                 answers_within=MONOLITH_ANSWERS_WITHIN_SECONDS,
                 client=monolith_client,
             ),
-            now=time.monotonic,
+            # The wall clock, as the token's expiry that caps an answer is a moment on it.
+            now=SystemClock().now,
             registry=registry,
         )
         app = create_app(

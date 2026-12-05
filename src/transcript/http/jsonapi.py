@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from transcript.domain.access import AccessUnknownError
+from transcript.domain.access import AccessTokenRefusedError, AccessUnknownError
 from transcript.domain.read_transcript import TranscriptNotFoundError, TranscriptsUnavailableError
 from transcript.domain.recording import EmptyRecordingError
 from transcript.domain.take_recording import TranscriptionsUnavailableError
@@ -87,6 +87,7 @@ def answer_refusals_as_json_api(app: FastAPI) -> None:
         _refuse_while_transcriptions_are_unavailable
     )
     app.exception_handler(TranscriptNotFoundError)(_refuse_a_transcript_out_of_reach)
+    app.exception_handler(AccessTokenRefusedError)(_refuse_a_token_the_monolith_refuses)
     app.exception_handler(AccessUnknownError)(_refuse_while_the_access_is_unknown)
     app.exception_handler(TranscriptsUnavailableError)(_refuse_while_transcripts_are_unavailable)
     app.exception_handler(Exception)(_refuse_with_a_server_error)
@@ -213,6 +214,12 @@ async def _refuse_a_transcript_out_of_reach(
     _: Request, _error: TranscriptNotFoundError
 ) -> JSONResponse:
     return _refusal(HTTPStatus.NOT_FOUND)
+
+
+async def _refuse_a_token_the_monolith_refuses(
+    _: Request, _error: AccessTokenRefusedError
+) -> JSONResponse:
+    return _refusal(HTTPStatus.UNAUTHORIZED)
 
 
 async def _refuse_while_the_access_is_unknown(

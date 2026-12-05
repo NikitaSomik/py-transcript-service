@@ -25,7 +25,7 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease it renews and three tries, the next after about 30 s, then 2 min; a worker whose lease ran out writes nothing; a stopped worker gives its transcription back; an unexpected error fails the attempt, not the worker | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
 | Where is the audio kept? | In storage reached through the S3 API only; RustFS in development; `/ready` checks it with an anonymous request | [0011](docs/adr/0011-recordings-are-kept-in-s3-storage-run-by-rustfs-in-development.md) |
 | What happens to the audio? | Read through `AudioStore`, deleted once the transcription is final; a deletion that fails is done later by the worker | [0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) |
-| Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith with Transcript's own token and kept for up to 5 minutes (forgotten on its signal once signals are built); the access token verified with the monolith's public key, RS256 only; `404` out of reach, `503` when the monolith is down and nothing is kept; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md), [0012](docs/adr/0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
+| Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith with Transcript's own token and the member's access token, and kept per token for up to 5 minutes, never past its expiry (forgotten on its signal once signals are built); the access token verified with the monolith's public key, RS256 only; `401` for a token the monolith refuses, `404` out of reach, `503` when the monolith is down and nothing is kept; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md), [0012](docs/adr/0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
 | What serves the API? | FastAPI on uvicorn, with the monolith's JSON:API responses | [0008](docs/adr/0008-the-http-api-is-served-by-fastapi.md) |
 | How is it watched? | `/metrics` pulled by Prometheus from the API and the worker, JSON logs on standard output that carry ids, never what people said, `/health` and `/ready` | [0009](docs/adr/0009-transcript-exposes-prometheus-metrics-and-json-logs.md) |
 | How does the schema change? | SQL files shipped in the package, applied in order by `transcript migrate`, forward only | [0010](docs/adr/0010-migrations-are-sql-files-applied-by-transcripts-own-command.md) |
@@ -106,9 +106,16 @@ volume. Each transcript records the model, the revision and the engine that reco
 The meeting's page sends `GET /api/v1/meetings/{id}/transcript` with the `access_token`
 cookie the monolith set. Transcript verifies the token with the monolith's public key,
 takes only RS256 and needs an expiry and a user id in `sub`, finds the transcript by its
-meeting and asks the monolith's internal meeting-access endpoint, with
-`TRANSCRIPT_SERVICE_TOKEN`, what the user may do in the transcript's workspace. A member
-with `view` gets a JSON:API document:
+meeting and asks the monolith what the user may do in the transcript's workspace:
+`GET /internal/v1/workspaces/{id}/meeting-access`, with `TRANSCRIPT_SERVICE_TOKEN` in
+`Authorization` and the member's access token in `Member-Access-Token`, so that the
+monolith takes the user from the token and refuses one logged out
+([0045](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
+The answer is kept per access token and workspace: 5 minutes for a member with
+permissions, 30 seconds for anyone else, and never past the token's expiry. A second
+device of the member has a token of its own and gets an answer of its own; a failed call,
+or a token the monolith refused, is not kept. A member with `view` gets a JSON:API
+document:
 
 ```json
 {"jsonapi": {"version": "1.1"},
@@ -125,9 +132,9 @@ monolith writes them; a phrase's times keep their milliseconds.
 
 | Status | When |
 |---|---|
-| `401` | No cookie, or a token that is expired, forged, signed with another key or algorithm, or names no user; checked before anything else |
+| `401` | No cookie, or a token that is expired, forged, signed with another key or algorithm, or names no user, checked before anything else; or a token the monolith refuses, such as one logged out, which gets `404` for a meeting without a transcript, since Transcript looks for the transcript before it asks the monolith |
 | `404` | The meeting has no transcript, the user is not a member of its workspace or may not `view` it, or the id is not a meeting's: the same answer for all |
-| `503` | The monolith does not answer within two seconds or answers what Transcript cannot read, or PostgreSQL does not answer within two seconds: never a guess |
+| `503` | The monolith does not answer within two seconds or answers what Transcript cannot read, such as a refusal of Transcript's own service token, or PostgreSQL does not answer within two seconds: never a guess |
 
 ## Running it
 
@@ -172,7 +179,8 @@ The S3 keys above are RustFS's in `compose.yaml`, for development only.
 
 `MONOLITH_URL` is the port of the monolith's nginx that answers its internal endpoints.
 Plain `http://` is meant only for a network the services share and nobody else reaches,
-as Docker's is, since the service token travels in a header; across hosts, `https://`.
+as Docker's is, since the service token and the member's access token travel in headers;
+across hosts, `https://`.
 While Transcript is not on the monolith's network, a read of a transcript is answered
 `503`. Without these variables the database and RustFS still run, which is all the tests
 need, and the API keeps restarting with a log line that names the missing ones.

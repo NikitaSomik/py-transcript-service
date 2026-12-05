@@ -1,6 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
-from typing import Protocol
+from typing import Protocol, override
 from uuid import UUID
 
 from transcript.domain.recording import UserId
@@ -21,6 +22,32 @@ class MemberAccess:
         return permission in self.permissions
 
 
+@dataclass(frozen=True, kw_only=True)
+class AccessToken:
+    """A member's access token that Transcript has verified: the token as the browser sent
+    it, which the monolith is asked with, the user it names and when it expires."""
+
+    raw: str = field(repr=False)
+    user_id: UserId
+    expires_at: datetime
+
+    @override
+    def __str__(self) -> str:
+        """The token's user and not the token, so that a token printed or logged by mistake
+        does not land where anyone who reads it could use it."""
+        return f"the access token of user {self.user_id}"
+
+
+class AccessTokenRefusedError(Exception):
+    """The monolith refused the member's access token although Transcript verified it: the
+    member logged out, or the token is not one the monolith takes."""
+
+    def __init__(self, *, workspace_id: UUID, user_id: UserId) -> None:
+        super().__init__(
+            f"the monolith refused the access token of user {user_id} in workspace {workspace_id}"
+        )
+
+
 class AccessUnknownError(Exception):
     """The monolith did not say what the member may do: it was down, slow, or answered what
     Transcript cannot read. Transcript then refuses; it never guesses a permission."""
@@ -39,7 +66,8 @@ class AccessUnknownError(Exception):
 
 
 class Access(Protocol):
-    async def of_member(self, workspace_id: UUID, user_id: UserId) -> MemberAccess:
-        """What the user may do in the workspace; raise `AccessUnknownError` when the
-        monolith does not say."""
+    async def of_member(self, workspace_id: UUID, token: AccessToken) -> MemberAccess:
+        """What the member the token names may do in the workspace; raise
+        `AccessTokenRefusedError` when the monolith refuses the token, and
+        `AccessUnknownError` when it does not say."""
         ...

@@ -27,7 +27,7 @@ from transcript.postgres.transcription_queue import PostgreSQLTranscriptionQueue
 from transcript.postgres.transcriptions import PostgreSQLTranscriptions
 from transcript.postgres.transcripts import PostgreSQLTranscripts
 from transcript.s3.endpoint import S3Endpoint
-from transcript.worker import Pace, Worker, WorkerMetrics
+from transcript.worker import Pace, SystemClock, Worker, WorkerMetrics
 
 ANSWERS_WITHIN_IN_TESTS = 0.5
 # A wait a healthy PostgreSQL never misses, even on a busy CI runner: a worker with the short
@@ -55,11 +55,13 @@ def access_token_of(
     issued_ahead_seconds: int = 0,
     without_claims: tuple[str, ...] = (),
 ) -> str:
-    """An access token as the monolith signs it, naming its user in `sub`; a monolith whose
-    clock is ahead issues it `issued_ahead_seconds` from now."""
+    """An access token as the monolith signs it, naming its user in `sub` and itself in
+    `jti`, so that no two are alike; a monolith whose clock is ahead issues it
+    `issued_ahead_seconds` from now."""
     now = int(time.time())
     payload: dict[str, object] = {
         "sub": subject,
+        "jti": secrets.token_hex(16),
         "iat": now + issued_ahead_seconds,
         "exp": now + expires_in_seconds,
     }
@@ -95,7 +97,7 @@ class Transcript:
                 answers_within=ANSWERS_WITHIN_IN_TESTS,
                 client=self._monolith_client,
             ),
-            now=time.monotonic,
+            now=SystemClock().now,
             registry=registry,
         )
         self._running = AsyncExitStack()
