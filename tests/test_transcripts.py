@@ -659,12 +659,13 @@ async def test_a_read_after_the_monolith_failed_on_a_miss_asks_it_again(
 ) -> None:
     meeting_id = uuid.uuid4()
     transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    signed_in = signed_in_as(USER)
     async with transcript as client:
         await handed_over(client, transcript, meeting_id)
         monolith.answers(HTTPStatus.INTERNAL_SERVER_ERROR, {"permissions": ["view"]})
-        refused = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+        refused = await client.get(path_of(meeting_id), headers=signed_in)
         monolith.answers_permissions("view")
-        read = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+        read = await client.get(path_of(meeting_id), headers=signed_in)
         metrics = await client.get("/metrics")
 
     assert refused.status_code == HTTPStatus.SERVICE_UNAVAILABLE
