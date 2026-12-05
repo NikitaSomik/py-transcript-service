@@ -2,7 +2,7 @@
 
 - Status: proposed — supersedes in part [0007](0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #6 (step 1)
+- Implemented in: #6 (step 1), #12 (keys)
 
 ## Context
 
