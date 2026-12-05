@@ -26,6 +26,9 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
   monolith's meeting-access endpoint with its own service token (monolith 0042) and needs
   `view`. A meeting without a transcript, a workspace the user is not a member of and a
   user without `view` are all `404`.
+  *Extended on 2026-12-05, in ticket 037: the endpoint is asked with the member's access
+  token as well, without the user in its path (monolith 0045), and a token the monolith
+  refuses, such as one logged out, is `401`.*
   *Extended on 2026-12-01, in ticket 024: the transcript's workspace is read first and the
   phrases only once the monolith allows `view`, so a user out of reach costs no read of
   them, and a slow read of them tells that user nothing. The leak through a monolith that
@@ -55,12 +58,17 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
 ## Consequences
 
 - Reading a transcript costs one call to the monolith, like reading a meeting in Meet.
-  *Superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md): an answer with permissions makes one call per member and workspace in five minutes, a refusal one in thirty seconds, and a failed call is not kept.*
+  *Superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md): an answer with permissions makes one call per member and workspace in five minutes, a refusal one in thirty seconds, and a failed call is not kept. Since ticket 037 (2026-12-05), one call per access token and workspace, never kept past the token's expiry.*
 - The transcript's workspace is found before the monolith is asked, since it names whom
   to ask: while the monolith is down, a meeting with a transcript answers `503` unless an
   answer for its reader is still kept, and one without answers `404`, and the two take
   different times. Meet reads a meeting the same
   way; what leaks is that a meeting id has a transcript, not what it says.
+  *Extended on 2026-12-05, in ticket 037: for the same reason a token the monolith refuses,
+  such as one logged out, is told `401` for a meeting with a transcript and `404` for one
+  without. Accepted, as Meet accepts it: the holder needs a token the monolith signed that
+  has not expired, and meeting ids are UUIDs. Closing it would take a monolith endpoint
+  that checks a token without a workspace, and a second call on every miss.*
 - A reader who stays on the page sees `processing` until they reload it.
 - Revisit the push when readers say they miss that a transcript is ready, or when a second
   service consumes Transcript's facts.

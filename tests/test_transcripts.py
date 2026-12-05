@@ -155,10 +155,11 @@ async def test_a_member_with_view_reads_the_transcript_of_a_meeting_queued_for_t
 ) -> None:
     meeting_id = uuid.uuid4()
     monolith.answers_permissions("view")
+    token = access_token_of(str(USER))
     transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
     async with transcript as client:
         await handed_over(client, transcript, meeting_id, lost_user_ids=[12, 9])
-        response = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+        response = await client.get(path_of(meeting_id), headers=with_token(token))
 
     transcription_id, created_at = transcription_of(migrated_database, meeting_id)
     assert response.status_code == HTTPStatus.OK
@@ -172,8 +173,9 @@ async def test_a_member_with_view_reads_the_transcript_of_a_meeting_queued_for_t
         lost_user_ids=[9, 12],
     )
     [asked] = monolith.asked
-    assert asked.path == f"/internal/v1/workspaces/{WORKSPACE_ID}/members/7/meeting-access"
+    assert asked.path == f"/internal/v1/workspaces/{WORKSPACE_ID}/meeting-access"
     assert asked.headers["Authorization"] == f"Bearer {transcript.service_token}"
+    assert asked.headers["Member-Access-Token"] == token
 
 
 async def test_a_member_with_view_reads_a_transcription_failed_with_no_phrases(
@@ -363,8 +365,7 @@ async def test_the_largest_user_id_a_64_bit_integer_holds_is_taken(
         response = await client.get(path_of(meeting_id), headers=signed_in_as(str(2**63 - 1)))
 
     assert response.status_code == HTTPStatus.OK
-    [asked] = monolith.asked
-    assert asked.path.endswith(f"/members/{2**63 - 1}/meeting-access")
+    assert len(monolith.asked) == 1
 
 
 @pytest.mark.parametrize(
@@ -639,10 +640,11 @@ async def test_two_reads_of_a_member_make_one_call_to_the_monolith(
     meeting_id = uuid.uuid4()
     monolith.answers_permissions("view")
     transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    signed_in = signed_in_as(USER)
     async with transcript as client:
         await handed_over(client, transcript, meeting_id)
-        first = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
-        second = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+        first = await client.get(path_of(meeting_id), headers=signed_in)
+        second = await client.get(path_of(meeting_id), headers=signed_in)
         metrics = await client.get("/metrics")
 
     assert (first.status_code, second.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
@@ -681,14 +683,17 @@ async def test_a_kept_answer_lets_a_read_through_after_the_monolith_stops(
         transcript = Transcript(
             database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url
         )
+        signed_in = signed_in_as(USER)
         async with transcript as client:
             await handed_over(client, transcript, meeting_id)
-            before = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+            before = await client.get(path_of(meeting_id), headers=signed_in)
             running_monolith.close()
-            after = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+            after = await client.get(path_of(meeting_id), headers=signed_in)
+            second_device = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
             another_user = await client.get(path_of(meeting_id), headers=signed_in_as(UserId(8)))
 
     assert (before.status_code, after.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+    assert second_device.status_code == HTTPStatus.SERVICE_UNAVAILABLE
     assert another_user.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
 
@@ -706,3 +711,50 @@ async def test_the_call_to_the_monolith_carries_the_reads_request_id(
 
     [asked] = monolith.asked
     assert asked.headers["X-Request-Id"] == "8d0e5c1f"
+
+
+async def test_a_token_the_monolith_refuses_is_answered_401_and_asked_for_again(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    logged_out = signed_in_as(USER)
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        monolith.refuses_the_members_token()
+        first = await client.get(path_of(meeting_id), headers=logged_out)
+        second = await client.get(path_of(meeting_id), headers=logged_out)
+
+    for response in (first, second):
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert_refused(response, UNAUTHORIZED)
+    assert len(monolith.asked) == 2
+
+
+async def test_a_refusal_of_transcripts_own_service_token_is_answered_503(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        monolith.refuses_the_service_token()
+        response = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert_refused(response, SERVICE_UNAVAILABLE)
+
+
+# A transcript is looked for before the monolith is asked, so a refused token is told 404 for
+# a meeting without a transcript and 401 for one with it. Accepted, as Meet accepts it: the
+# holder needs a token the monolith signed and that has not expired.
+async def test_a_token_the_monolith_refuses_is_answered_404_for_a_meeting_without_a_transcript(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    monolith.refuses_the_members_token()
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        response = await client.get(path_of(uuid.uuid4()), headers=signed_in_as(USER))
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert monolith.asked == []

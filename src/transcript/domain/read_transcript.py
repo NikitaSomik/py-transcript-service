@@ -1,8 +1,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from transcript.domain.access import Access, Permission
-from transcript.domain.recording import UserId
+from transcript.domain.access import Access, AccessToken, Permission
 from transcript.domain.transcript import Transcript
 
 
@@ -49,13 +48,13 @@ class ReadTranscript:
         self._transcripts = transcripts
         self._access = access
 
-    async def handle(self, *, user_id: UserId, meeting_id: UUID) -> Transcript:
+    async def handle(self, *, token: AccessToken, meeting_id: UUID) -> Transcript:
         # The phrases are read only for a user who may see them: one out of reach costs no
         # read of them, and cannot tell a meeting's transcript exists by a 503 on them.
         workspace_id = await self._transcripts.find_workspace_of_transcript(meeting_id)
         if workspace_id is None:
             raise TranscriptNotFoundError(meeting_id)
-        access = await self._access.of_member(workspace_id, user_id)
+        access = await self._access.of_member(workspace_id, token)
         if not access.allows(Permission.VIEW):
             raise TranscriptNotFoundError(meeting_id)
         transcript = await self._transcripts.find_of_meeting(meeting_id)

@@ -11,6 +11,24 @@ from typing import Self, override
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 
 
+# The monolith's two refusals with 401, as its `MeetingAccessOfMemberTokenTest` pins them.
+MEMBERS_TOKEN_REFUSED: Json = {
+    "jsonapi": {"version": "1.1"},
+    "errors": [
+        {
+            "status": "401",
+            "detail": "Member access token refused.",
+            "code": "member_access_token_refused",
+            "title": "Member access token refused",
+        }
+    ],
+}
+SERVICE_TOKEN_REFUSED: Json = {
+    "jsonapi": {"version": "1.1"},
+    "errors": [{"status": "401", "detail": "Unauthorized."}],
+}
+
+
 def a_workspace_id() -> uuid.UUID:
     """A UUIDv7, as the monolith gives its workspaces: the standard library of Python 3.13
     makes none."""
@@ -55,6 +73,15 @@ class FakeMonolith:
 
     def answers_permissions(self, *permissions: str) -> None:
         self.answers(HTTPStatus.OK, {"permissions": list(permissions), "limits": None})
+
+    def refuses_the_members_token(self) -> None:
+        """As the monolith answers for a member's token it refuses, such as one logged out."""
+        self.answers(HTTPStatus.UNAUTHORIZED, MEMBERS_TOKEN_REFUSED)
+
+    def refuses_the_service_token(self) -> None:
+        """As the monolith answers for a service token it does not hold, whatever the
+        member's token."""
+        self.answers(HTTPStatus.UNAUTHORIZED, SERVICE_TOKEN_REFUSED)
 
     @property
     def asked(self) -> list[Asked]:

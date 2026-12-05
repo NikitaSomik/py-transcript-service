@@ -8,9 +8,10 @@ from fastapi.security import APIKeyCookie
 from pydantic import Field
 
 from transcript.accesstoken.verifier import AccessTokenVerifier, InvalidAccessTokenError
+from transcript.domain.access import AccessToken
 from transcript.domain.phrase import Phrase
 from transcript.domain.read_transcript import ReadTranscript
-from transcript.domain.recording import Language, UserId
+from transcript.domain.recording import Language
 from transcript.domain.transcript import Transcript
 from transcript.domain.transcription import TranscriptionStatus
 from transcript.http.jsonapi import JsonApiObject, JsonApiResponse, error_documents
@@ -75,11 +76,11 @@ def transcripts_router(
         description="The monolith's access token, which it sets when the user signs in.",
     )
 
-    async def signed_in_user(token: Annotated[str | None, Depends(cookie)]) -> UserId:
+    async def verified_token(token: Annotated[str | None, Depends(cookie)]) -> AccessToken:
         if token is None:
             raise HTTPException(HTTPStatus.UNAUTHORIZED)
         try:
-            return access_tokens.user_of(token)
+            return access_tokens.verify(token)
         except InvalidAccessTokenError as invalid:
             raise HTTPException(HTTPStatus.UNAUTHORIZED) from invalid
 
@@ -108,12 +109,10 @@ def transcripts_router(
                 json_schema_extra={"format": "uuid"},
             ),
         ],
-        user_id: Annotated[UserId, Depends(signed_in_user)],
+        token: Annotated[AccessToken, Depends(verified_token)],
         response: Response,
     ) -> TranscriptDocument:
-        transcript = await read_transcript.handle(
-            user_id=user_id, meeting_id=_a_meeting_id(meeting_id)
-        )
+        transcript = await read_transcript.handle(token=token, meeting_id=_a_meeting_id(meeting_id))
         # What one member may read is not for a cache between them and the next reader:
         # the cookie that decides it is no signal to a proxy.
         response.headers["Cache-Control"] = "no-store"

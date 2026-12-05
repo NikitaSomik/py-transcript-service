@@ -2,7 +2,7 @@
 
 - Status: proposed — supersedes in part [0007](0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #6 (step 1)
+- Implemented in: #6 (step 1), #12 (keys)
 
 ## Context
 
@@ -44,7 +44,9 @@ and `MonolithAccess` answers it over HTTP with a timeout.
   minutes.
 - **Keys (step 2).** Once the endpoint is asked with the member's access token (monolith
   0045), the protocol takes the token instead of the user id, and answers are kept per
-  token and workspace.
+  token and workspace. The cache then reads the wall clock, not a monotonic one, since the
+  token's expiry that caps an answer is a moment on it. A token the monolith refuses is
+  `AccessTokenRefusedError`, answered `401` and not kept.
 - **"Keeps no copy" means no copy in the database.** Transcript still stores no members,
   roles or plans; an answer kept in memory, for minutes, is a cache of the monolith's
   decision.
