@@ -45,7 +45,8 @@ lists what it would still have to ask. What the spec, an ADR or the code answers
 the slice. A minor call is made there and marked as Claude's call, with a one-line reason.
 A question whose answer changes what gets built is shown with the cut, with its options
 and a recommendation worded so that "yes" accepts it; one that needs an ADR goes back to
-`grill-with-docs`.
+`grill-with-docs`. Nikita's answer is written into the slice, as his decision, before the
+tickets are written.
 
 Show the slices as a numbered list, blockers first: the title, `Blocked by`, what it
 delivers, and, when no spec holds them, each slice's cases and their seams. Say where you

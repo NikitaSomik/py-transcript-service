@@ -55,8 +55,10 @@ seam and what it catches and misses, and Nikita approves them with the spec.
   one who will cut and build its tickets, with the ADRs and the code, and lists what it
   would still have to ask. What the spec, an ADR or the code answers is written in. A minor
   call is made here and written in the spec as Claude's call, with a one-line reason. A
-  question whose answer changes what gets built is a decision the design left open, and
-  goes as section 2 says.
+  question whose answer changes what gets built goes back to `grill-with-docs` when it
+  needs an ADR; otherwise it is shown with the spec, with its options and a recommendation
+  worded so that "yes" accepts it, and Nikita's answer is written into the spec, as his
+  decision, before the spec is approved. It is not left open with a signal.
 - Show it, the seams first, and in the same message ask whether to cut the tickets:
   "yes" approves the spec and its seams and runs `to-tickets` with its path; "stop"
   approves only. A correction goes into the file, and the offer is made again.
