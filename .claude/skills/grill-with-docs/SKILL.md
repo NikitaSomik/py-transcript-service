@@ -44,6 +44,8 @@ When Nikita has not said why he wants the change, the first round is that questi
 asked openly, with no options. Then each decision is one of three:
 
 - settled by an accepted ADR or the code: it follows them, and the summary names which;
+  when Nikita's request contradicts an accepted ADR, it is a question instead: does the
+  request change or is the ADR superseded;
 - one whose answer changes what gets built: a question, as below;
 - any other: Claude's call, stated in the summary with the choice and a one-line reason,
   so that Nikita can correct it without asking.
