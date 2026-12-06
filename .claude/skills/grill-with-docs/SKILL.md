@@ -30,13 +30,25 @@ speed, memory, licence) comes from its documentation or a measurement, never fro
 For a sweep across the three repositories, send an Explore subagent. Nikita is asked only
 for decisions.
 
+While a subagent is still finding facts, no decision is put to Nikita: a question waits
+for the facts it rests on. The question of why, in section 2, rests on none and may go
+first.
+
 ## 2. Interview in rounds
 
 The decisions form a tree: some can be made only once others are settled. A round asks
 every decision whose prerequisites are settled, as one numbered list, then waits for
 Nikita's answers.
 
-Each question gives:
+When Nikita has not said why he wants the change, the first round is that question alone,
+asked openly, with no options. Then each decision is one of three:
+
+- settled by an accepted ADR or the code: it follows them, and the summary names which;
+- one whose answer changes what gets built: a question, as below;
+- any other: Claude's call, stated in the summary with the choice and a one-line reason,
+  so that Nikita can correct it without asking.
+
+Each question of a decision gives:
 
 - the decision, in one line;
 - the options, each with its cost: what it takes to build, migrations, load, what it
