@@ -51,6 +51,15 @@ seam and what it catches and misses, and Nikita approves them with the spec.
 - In the domain's words. Packages, ports, messages and tables by name; no file paths and no
   code, which go stale before the last ticket is built. A snippet only when it states a
   decision more precisely than a sentence can, such as the shape of a payload.
+- Before it is shown, a subagent with a fresh context, not a fork, reads the spec as the
+  one who will cut and build its tickets, with the ADRs and the code, and lists what it
+  would still have to ask. What the spec, an ADR or the code answers is written in. A minor
+  call is made here and written in the spec as Claude's call, with a one-line reason. A
+  question whose answer changes what gets built goes back to `grill-with-docs` when it
+  needs an ADR; otherwise the spec is shown with the recommended answer already written in,
+  marked as the recommendation, with the options beside it: "yes" accepts it with the spec,
+  and another answer is written in as Nikita's decision and the spec shown again. Unlike a
+  decision the grill left open on purpose (section 2), it is not left open with a signal.
 - Show it, the seams first, and in the same message ask whether to cut the tickets:
   "yes" approves the spec and its seams and runs `to-tickets` with its path; "stop"
   approves only. A correction goes into the file, and the offer is made again.

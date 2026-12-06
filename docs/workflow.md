@@ -20,9 +20,9 @@ flowchart TD
 
 | Step | What it does | What Nikita decides |
 | --- | --- | --- |
-| `/grill-with-docs` | Reads the ADRs here and in the monolith, the README and the code; asks the open decisions in rounds, each with its options, costs and a recommendation; checks each answer against the ADRs and the code; writes new terms into `GLOSSARY.md` | An answer to each round, then the summary and the ADR diff, in one message |
-| `/to-spec` | Only when the work shows a sign: more than one ticket, another service or a contract, an asynchronous flow, a rollout in steps, three ADRs. Writes the decisions, the flow across packages and services, the cases and the seams where each is tested, without a new interview | The spec with its seams |
-| `/to-tickets` | Cuts the work into vertical slices, one pull request each, with `blocked-by`, the seam of each case, the packages by name and no file paths | The numbered cut; the tickets are then written `open` |
+| `/grill-with-docs` | Reads the ADRs here and in the monolith, the README and the code; asks the open decisions in rounds, each with its options, costs and a recommendation; checks each answer against the ADRs and the code; writes new terms into `GLOSSARY.md`; asks why first when it is not said, and states a decision that does not change what gets built as Claude's call | An answer to each round, then the summary and the ADR diff, in one message |
+| `/to-spec` | Only when the work shows a sign: more than one ticket, another service or a contract, an asynchronous flow, a rollout in steps, three ADRs. Writes the decisions, the flow across packages and services, the cases and the seams where each is tested, without a new interview; a fresh subagent reads it as its builder before it is shown | The spec with its seams |
+| `/to-tickets` | Cuts the work into vertical slices, one pull request each, with `blocked-by`, the seam of each case, the packages by name and no file paths; a fresh subagent reads each slice as `implement` will before it is shown | The numbered cut; the tickets are then written `open` |
 | `/implement` | Takes an `open` ticket whose blockers are done; tests first at the ticket's seams, then code, `make verify`, a local commit, `project-review` and `security-review`, a report that ends by offering push and the pull request | Push and the pull request, after the report |
 | pull request | Described with the `pr` skill; Claude fixes red CI and answers review comments | The merge |
 

@@ -39,6 +39,15 @@ spec holds its design, stop and ask whether to write the spec first, so that "ye
 
 ## 3. Agree the cut
 
+Before the cut is shown, a subagent with a fresh context, not a fork, reads each drafted
+slice as `implement` will, with the spec when there is one, its ADRs and the code, and
+lists what it would still have to ask. What the spec, an ADR or the code answers goes into
+the slice. A minor call is made there and marked as Claude's call, with a one-line reason.
+A question whose answer changes what gets built is shown with the cut, with its options
+and a recommendation worded so that "yes" accepts it; one that needs an ADR goes back to
+`grill-with-docs`. Nikita's answer is written into the slice, as his decision, and, when a spec
+holds the design, into the spec as a case with its seam, before the tickets are written.
+
 Show the slices as a numbered list, blockers first: the title, `Blocked by`, what it
 delivers, and, when no spec holds them, each slice's cases and their seams. Say where you
 would merge or split and which blocker you doubt, and why, so that "yes" accepts it;
