@@ -8,7 +8,7 @@ from [MADR](https://adr.github.io/madr/).
 
 These are the decisions inside Transcript. A decision that changes the monolith or Meet, or
 the contract between Transcript and either of them, is recorded in that service's
-repository: [symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app/tree/main/docs/adr),
+repository: [php-workspace-service](https://github.com/NikitaSomik/php-workspace-service/tree/main/docs/adr),
 [go-meet-service](https://github.com/NikitaSomik/go-meet-service/tree/main/docs/adr).
 
 A decision that was later revised is not deleted. It is marked as superseded and links to

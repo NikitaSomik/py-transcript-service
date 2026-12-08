@@ -9,10 +9,10 @@
 Every read of a transcript asks the monolith's meeting-access endpoint whether the reader
 may `view` the workspace ([0007](0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)),
 so the monolith's load and latency follow every read. The monolith's records
-[0043](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0043-the-services-keep-a-members-access-for-minutes-instead-of-asking-on-every-request.md),
-[0044](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0044-a-change-of-access-is-announced-to-the-services-as-a-signal-to-forget.md)
+[0043](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0043-the-services-keep-a-members-access-for-minutes-instead-of-asking-on-every-request.md),
+[0044](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0044-a-change-of-access-is-announced-to-the-services-as-a-signal-to-forget.md)
 and
-[0045](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)
+[0045](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)
 decide what the services may keep, for how long, and which signals make them forget it.
 This record decides how Transcript does it. The domain asks through the `Access` protocol,
 and `MonolithAccess` answers it over HTTP with a timeout.

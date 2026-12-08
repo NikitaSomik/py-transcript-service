@@ -29,7 +29,7 @@ spec holds its design, stop and ask whether to write the spec first, so that "ye
   tests and docs, and it fits one session with a fresh context. A slice per layer (the
   migration, then the endpoint) is not one: it cannot be tested on its own.
 - A slice lives in one repository. Work that needs the monolith or Meet to change is a
-  ticket for `symfony-todo-app` or `go-meet-service`, which blocks the ticket here.
+  ticket for `php-workspace-service` or `go-meet-service`, which blocks the ticket here.
 - A change that is easier after a refactor gets the refactor as its own ticket, first.
 - A wide refactor goes expand, migrate, contract: the new form beside the old, the callers
   moved in batches, each blocked by the expand, and the old form removed in a ticket blocked

@@ -1,11 +1,12 @@
 # py-transcript-service
 
-Transcript: the speech-to-text service of the task tracker, a Python service beside the
-Symfony monolith [symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app) and
-the Go service [go-meet-service](https://github.com/NikitaSomik/go-meet-service). The point
-of the project is the decisions: each one is an ADR in `docs/adr/` (template and rules:
-`docs/adr/README.md`), and the README links every rule to its ADR. Decisions that change
-the monolith or Meet are recorded in their repositories; decisions inside Transcript are
+Transcript: the speech-to-text service of the team workspace platform, a Python service
+beside the Symfony monolith
+[php-workspace-service](https://github.com/NikitaSomik/php-workspace-service) and the Go
+service [go-meet-service](https://github.com/NikitaSomik/go-meet-service). The point of the
+project is the decisions: each one is an ADR in `docs/adr/` (template and rules:
+`docs/adr/README.md`), and the README links every rule to its ADR. Decisions that change the
+monolith or Meet are recorded in their repositories; decisions inside Transcript are
 recorded here.
 
 ## How we work

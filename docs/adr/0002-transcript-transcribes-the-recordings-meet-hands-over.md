@@ -6,9 +6,9 @@
 
 ## Context
 
-Transcript turns speech into text for the task tracker. The first thing worth transcribing
-is a meeting: Meet runs the meetings and, by its own decision, records them when the
-creator asks
+Transcript turns speech into text for the team workspace platform. The first thing worth
+transcribing is a meeting: Meet runs the meetings and, by its own decision, records them
+when the creator asks
 ([go-meet-service 0004](https://github.com/NikitaSomik/go-meet-service/blob/main/docs/adr/0004-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md)).
 LiveKit writes each participant's audio as its own file in the S3 storage; Meet learns when each
 file is finished and when the meeting has ended. Transcript has to learn which files make

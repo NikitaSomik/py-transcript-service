@@ -14,8 +14,8 @@ no code and no tickets: `to-spec` and `to-tickets` take the settled design from 
 
 ## 1. Learn what is already decided
 
-Before the first question, read `docs/adr/README.md`, the ADRs the topic touches here and
-in the monolith (`symfony-todo-app`) and Meet (`go-meet-service`), the README's rules and
+Before the first question, read `docs/adr/README.md`, the ADRs the topic touches here and in
+the monolith (`php-workspace-service`) and Meet (`go-meet-service`), the README's rules and
 the code of the packages involved.
 
 The patch of section 3 must hold only the grill's edits, so the paths it covers start
