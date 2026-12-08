@@ -6,7 +6,7 @@ is added here when it is settled, in the same pull request.
 
 The words Transcript shares with the monolith and Meet (user, workspace, member,
 permission, plan, meeting) mean what the monolith's
-[glossary](https://github.com/NikitaSomik/symfony-todo-app/blob/main/GLOSSARY.md) and
+[glossary](https://github.com/NikitaSomik/php-workspace-service/blob/main/GLOSSARY.md) and
 Meet's [glossary](https://github.com/NikitaSomik/go-meet-service/blob/main/GLOSSARY.md) say
 and are not redefined here.
 

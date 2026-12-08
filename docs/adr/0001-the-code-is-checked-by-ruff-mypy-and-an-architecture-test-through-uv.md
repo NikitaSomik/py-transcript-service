@@ -6,7 +6,7 @@
 
 ## Context
 
-Transcript is the third service of the task tracker and the first in Python. Its
+Transcript is the third service of the team workspace platform and the first in Python. Its
 neighbours hold their code to strict, automatic checks that Claude Code runs before it
 finishes and CI runs on every pull request: PHPStan at level 10 and Deptrac in the
 monolith, golangci-lint and the race detector in Meet. Python checks nothing by itself:

@@ -5,9 +5,10 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
 ![mypy](https://img.shields.io/badge/mypy-strict-brightgreen)
 
-Transcript: the speech-to-text service of a task tracker, a Python service beside the
-Symfony monolith [symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app) and
-the meetings service [go-meet-service](https://github.com/NikitaSomik/go-meet-service).
+Transcript: the speech-to-text service of a team workspace platform, a Python service beside
+the Symfony monolith
+[php-workspace-service](https://github.com/NikitaSomik/php-workspace-service) and the
+meetings service [go-meet-service](https://github.com/NikitaSomik/go-meet-service).
 
 Like its neighbours, the project is about the decisions behind it: each one is written
 down with the alternatives that lost and what the choice costs.
@@ -110,7 +111,7 @@ meeting and asks the monolith what the user may do in the transcript's workspace
 `GET /internal/v1/workspaces/{id}/meeting-access`, with `TRANSCRIPT_SERVICE_TOKEN` in
 `Authorization` and the member's access token in `Member-Access-Token`, so that the
 monolith takes the user from the token and refuses one logged out
-([0045](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
+([0045](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
 The answer is kept per access token and workspace: 5 minutes for a member with
 permissions, 30 seconds for anyone else, and never past the token's expiry. A second
 device of the member has a token of its own and gets an answer of its own; a failed call,
@@ -158,17 +159,17 @@ The image has one entrypoint, `transcript`, with a command:
 | `transcript migrate` | Applies the SQL files of `src/transcript/postgres/migrations/` the database lacks, in order | `DATABASE_URL` |
 
 Every variable is required; a missing or malformed one stops the process with its name.
-Secrets go to `.env.local`, which compose reads and git ignores. Before the first
-`make up`, give Transcript the token Meet will present, the same value Meet holds, and
-what it needs of the monolith, from
-[symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app) checked out beside
-this repository:
+Secrets go to `.env.local`, which compose reads and git ignores. Before the first `make up`,
+give Transcript the token Meet will present, the same value Meet holds, and what it needs of
+the monolith, from
+[php-workspace-service](https://github.com/NikitaSomik/php-workspace-service) checked out
+beside this repository:
 
 ```sh
 {
   echo "RECORDINGS_TOKEN=$(openssl rand -hex 32)"
-  echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../symfony-todo-app/config/jwt/public.pem)\""
-  echo "TRANSCRIPT_SERVICE_TOKEN=$(grep '^TRANSCRIPT_SERVICE_TOKEN=' ../symfony-todo-app/.env.local | cut -d= -f2-)"
+  echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../php-workspace-service/config/jwt/public.pem)\""
+  echo "TRANSCRIPT_SERVICE_TOKEN=$(grep '^TRANSCRIPT_SERVICE_TOKEN=' ../php-workspace-service/.env.local | cut -d= -f2-)"
   echo "MONOLITH_URL=http://nginx:8080"
   echo "S3_ACCESS_KEY_ID=transcript"
   echo "S3_SECRET_ACCESS_KEY=transcript-secret"

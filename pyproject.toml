@@ -1,7 +1,7 @@
 [project]
 name = "transcript"
 version = "0.1.0"
-description = "Transcript: the speech-to-text service of the task tracker"
+description = "Transcript: the speech-to-text service of the team workspace platform"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
