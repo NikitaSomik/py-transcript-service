@@ -86,8 +86,9 @@ While answers come in:
   the glossary right then: the term, one or two sentences on what it is, the words to
   avoid.
 
-Rounds go on until nothing is open. Then write the ADRs, uncommitted, and show them with
-the design summed up in a few lines, in one message: one confirmation covers both.
+Rounds go on until nothing is open: every decision taken and every fact it rests on looked
+up, none left in a list to check later. Then write the ADRs, uncommitted, and show them
+with the design summed up in a few lines, in one message: one confirmation covers both.
 
 ## 3. Write the ADRs
 
