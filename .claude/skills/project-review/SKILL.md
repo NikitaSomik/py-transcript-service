@@ -126,8 +126,10 @@ silently.
   returning or raising against the real thing (`WhisperSpeechRecognizer` on the recordings
   in `tests/speech/`, `S3AudioStore` on RustFS, as S3's documentation describes it). An
   error injected to stand for a bug (`Speech(breaks_with=...)`) is no answer of the real
-  thing and needs no source; the test says it stands for a bug. A fake answer written from the code under test is a Must fix: the test
-  passes against a behaviour that does not exist.
+  thing and needs no source; the test says it stands for a bug. A fake answer that
+  contradicts its source, or one written from the code under test, is a Must fix: the test
+  passes against a behaviour that does not exist. A fake answer that names no source and
+  contradicts none is a Should fix: take it from a source, or name the one it follows.
 - The cases that break such code are covered when they apply: `401`, `403`, `404`, `409`,
   `422`, `503`, a message twice, a race (reproduced, not hoped for), the worker killed in
   the middle of a job, an input the model cannot read.
