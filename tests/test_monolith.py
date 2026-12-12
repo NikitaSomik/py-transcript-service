@@ -56,9 +56,7 @@ async def test_the_access_of_a_member_is_asked_with_the_service_token_and_their_
 ) -> None:
     workspace_id = a_workspace_id()
     token = secrets.token_urlsafe(32)
-    monolith.answers_with(
-        sample_of(MeetingAccessAnswer.MEMBER).replacing({"permissions": ["view", "host_meetings"]})
-    )
+    monolith.answers_permissions("view", "host_meetings")
 
     access = await access_of(monolith.url, client, service_token=token).of_member(
         workspace_id, TOKEN

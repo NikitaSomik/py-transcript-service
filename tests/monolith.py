@@ -84,6 +84,10 @@ def _replaced(sample: Json, value: Json, *, at: tuple[str, ...]) -> Json:
             raise NotAnAnswerOfTheMonolithError(
                 f"{where}the sample's list is empty, so the type of its elements is unknown"
             )
+        if sample and not value:
+            raise NotAnAnswerOfTheMonolithError(
+                f"{where}the sample's list holds elements; an empty one is another sample's"
+            )
         return [
             _replaced(sample[0], element, at=(*at, str(index)))
             for index, element in enumerate(value)
@@ -141,7 +145,7 @@ class FakeMonolith:
         with self._lock:
             self._answer = _Answer(status=status, body=sent, headers=headers or {})
 
-    def answers_with(self, sample: Sample) -> None:
+    def _answers_with(self, sample: Sample) -> None:
         with self._lock:
             self._answer = _answer_of(sample)
 
@@ -149,19 +153,19 @@ class FakeMonolith:
         """As the monolith answers a member, with the sample's limits; with no permissions,
         as it answers someone who is not a member."""
         if not permissions:
-            self.answers_with(sample_of(MeetingAccessAnswer.NOT_A_MEMBER))
+            self._answers_with(sample_of(MeetingAccessAnswer.NOT_A_MEMBER))
             return
         member = sample_of(MeetingAccessAnswer.MEMBER)
-        self.answers_with(member.replacing({"permissions": list(permissions)}))
+        self._answers_with(member.replacing({"permissions": list(permissions)}))
 
     def refuses_the_members_token(self) -> None:
         """As the monolith answers for a member's token it refuses, such as one logged out."""
-        self.answers_with(sample_of(MeetingAccessAnswer.MEMBERS_TOKEN_REFUSED))
+        self._answers_with(sample_of(MeetingAccessAnswer.MEMBERS_TOKEN_REFUSED))
 
     def refuses_the_service_token(self) -> None:
         """As the monolith answers for a service token it does not hold, whatever the
         member's token."""
-        self.answers_with(sample_of(MeetingAccessAnswer.SERVICE_TOKEN_REFUSED))
+        self._answers_with(sample_of(MeetingAccessAnswer.SERVICE_TOKEN_REFUSED))
 
     @property
     def asked(self) -> list[Asked]:

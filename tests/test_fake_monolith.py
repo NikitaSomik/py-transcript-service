@@ -156,6 +156,12 @@ def test_a_value_the_sample_holds_is_replaced_by_one_of_its_type(
             "permissions: the sample's list is empty, so the type of its elements is unknown",
             id="elements into an empty list",
         ),
+        pytest.param(
+            MeetingAccessAnswer.MEMBER,
+            {"permissions": []},
+            "permissions: the sample's list holds elements; an empty one is another sample's",
+            id="an empty list for one with elements",
+        ),
     ],
 )
 def test_a_field_the_sample_does_not_hold_or_a_value_of_another_type_is_refused(
@@ -209,13 +215,3 @@ def test_the_fake_refuses_the_service_token_with_its_sample(monolith: FakeMonoli
     monolith.refuses_the_service_token()
 
     assert answer_of(monolith) == sample_of(MeetingAccessAnswer.SERVICE_TOKEN_REFUSED)
-
-
-def test_the_fake_answers_a_sample_it_is_given(monolith: FakeMonolith) -> None:
-    sample = sample_of(MeetingAccessAnswer.MEMBER_WITHOUT_LIMITS).replacing(
-        {"permissions": ["view"]}
-    )
-
-    monolith.answers_with(sample)
-
-    assert answer_of(monolith) == sample
