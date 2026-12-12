@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Compares each file of docs/messages/ with the same file of the monolith's main branch, byte
+# for byte: the fakes of the monolith answer with these samples, so a copy that drifted from
+# the monolith's lets a test pass against an answer the monolith no longer gives (monolith ADR
+# 0050). CI runs it on a pull request, on a push to main and daily.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+source=${MONOLITH_MESSAGES_URL:-https://raw.githubusercontent.com/NikitaSomik/php-workspace-service/main/docs/messages}
+source=${source%/}
+
+shopt -s nullglob
+copies=(docs/messages/*)
+if [ ${#copies[@]} -eq 0 ]; then
+    echo "docs/messages/ holds no copy to compare." >&2
+    exit 1
+fi
+
+fetched=$(mktemp)
+trap 'rm -f "$fetched"' EXIT
+
+drifted=()
+for copy in "${copies[@]}"; do
+    name=$(basename "$copy")
+    status=$(curl --silent --show-error --max-time 20 --output "$fetched" --write-out '%{http_code}' \
+        "$source/$name")
+    if [ "$status" = 404 ]; then
+        echo "$name: the monolith holds no such file"
+        drifted+=("$name")
+    elif [ "$status" != 200 ]; then
+        echo "$name: the monolith could not be read (HTTP ${status:-none})"
+        drifted+=("$name")
+    elif ! cmp --silent "$copy" "$fetched"; then
+        echo "$name: differs from the monolith's"
+        diff "$fetched" "$copy" | head -20
+        drifted+=("$name")
+    else
+        echo "$name: as the monolith's"
+    fi
+done
+
+if [ ${#drifted[@]} -gt 0 ]; then
+    echo
+    echo "Copy the monolith's files again, then fix the tests whose fakes they change:"
+    echo "$source"
+    exit 1
+fi
