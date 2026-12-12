@@ -1,0 +1,54 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "workspace.meeting_access",
+    "description": "The body of GET /internal/v1/workspaces/{id}/meeting-access answering 200: what the member may do in the workspace and what its plan allows. Someone who is not a member gets no permissions and no limits (ADR 0036, 0045, 0050).",
+    "type": "object",
+    "properties": {
+        "permissions": {
+            "description": "The member's permissions in the workspace; empty for someone who is not a member.",
+            "type": "array",
+            "items": {
+                "enum": [
+                    "view",
+                    "manage_workspace",
+                    "work_on_tasks",
+                    "delete_tasks",
+                    "manage_billing",
+                    "host_meetings"
+                ]
+            },
+            "uniqueItems": true
+        },
+        "limits": {
+            "description": "What the workspace's plan allows a meeting, or null when the limits are switched off or the user is not a member.",
+            "oneOf": [
+                {
+                    "type": "null"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "participants": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "minutes": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    "required": [
+                        "participants",
+                        "minutes"
+                    ],
+                    "additionalProperties": false
+                }
+            ]
+        }
+    },
+    "required": [
+        "permissions",
+        "limits"
+    ],
+    "additionalProperties": false
+}

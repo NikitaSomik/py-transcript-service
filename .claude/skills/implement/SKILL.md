@@ -94,6 +94,13 @@ the plan goes back to Nikita.
   not on an `ImportError` or a `NameError`. A test that cannot import yet fails for no
   reason: give the code its types and functions that raise `NotImplementedError` first,
   then watch the assertion fail. No code for a case before its test fails.
+- A fake answers only what the real dependency can answer, taken from a source of its own,
+  never from the code under test: the fake monolith only with the monolith's samples in
+  `docs/messages/`, replacing the values of fields a sample holds (monolith 0050); a fake
+  behind a port (`FakeSpeechRecognizer`, `FakeAudioStore`) only what its adapter's own
+  tests show it returning or raising against the real thing (`WhisperSpeechRecognizer` on
+  the recordings in `tests/speech/`, `S3AudioStore` on RustFS, as S3's documentation
+  describes it).
 - A migration, the wiring of an entrypoint, a rename, a refactor under existing tests and docs need no
   new test first; `make verify` covers them.
 

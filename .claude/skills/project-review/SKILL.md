@@ -119,6 +119,14 @@ silently.
 - New behaviour has a test through the real entrypoint, and a domain rule a unit test.
   The database is real; the monolith and Meet are fake HTTP servers; the model is a fake
   behind its port. No mock of our own code.
+- A fake answers only what the real dependency can answer, taken from a source of its own:
+  the fake monolith only with the monolith's samples in `docs/messages/`, replacing the
+  values of fields a sample holds (monolith 0050); a fake behind a port
+  (`FakeSpeechRecognizer`, `FakeAudioStore`) only what its adapter's own tests show it
+  returning or raising against the real thing (`WhisperSpeechRecognizer` on the recordings
+  in `tests/speech/`, `S3AudioStore` on RustFS, as S3's documentation describes it). A fake
+  answer written from the code under test is a Must fix: the test
+  passes against a behaviour that does not exist.
 - The cases that break such code are covered when they apply: `401`, `403`, `404`, `409`,
   `422`, `503`, a message twice, a race (reproduced, not hoped for), the worker killed in
   the middle of a job, an input the model cannot read.

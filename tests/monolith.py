@@ -2,31 +2,101 @@ import json
 import secrets
 import threading
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from enum import StrEnum, auto
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import TracebackType
 from typing import Self, override
 
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 
+# A byte-for-byte copy of the monolith's, compared with it by `bin/compare-monolith-messages`.
+MESSAGES = Path(__file__).resolve().parent.parent / "docs" / "messages"
 
-# The monolith's two refusals with 401, as its `MeetingAccessOfMemberTokenTest` pins them.
-MEMBERS_TOKEN_REFUSED: Json = {
-    "jsonapi": {"version": "1.1"},
-    "errors": [
-        {
-            "status": "401",
-            "detail": "Member access token refused.",
-            "code": "member_access_token_refused",
-            "title": "Member access token refused",
+# By the exact type, so that a boolean is not an integer, and an integer stands apart from a
+# fraction, as JSON Schema tells them.
+_JSON_TYPES: dict[type, str] = {
+    type(None): "null",
+    bool: "a boolean",
+    int: "an integer",
+    float: "a number",
+    str: "a string",
+    list: "an array",
+    dict: "an object",
+}
+
+
+class MeetingAccessAnswer(StrEnum):
+    """An answer of the monolith's meeting-access endpoint, of which it keeps a sample."""
+
+    MEMBER = auto()
+    MEMBER_WITHOUT_LIMITS = auto()
+    NOT_A_MEMBER = auto()
+    MEMBERS_TOKEN_REFUSED = auto()
+    SERVICE_TOKEN_REFUSED = auto()
+
+
+class NotAnAnswerOfTheMonolithError(Exception):
+    """A test asked a sample for a field it does not hold, or for a value of another type."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Sample:
+    status: HTTPStatus
+    body: Json
+
+    def replacing(self, values: dict[str, Json]) -> Self:
+        """The sample with the values of fields it holds replaced, each by one of its type;
+        an object among the values replaces only the fields it names."""
+        return replace(self, body=_replaced(self.body, values, at=()))
+
+
+def sample_of(answer: MeetingAccessAnswer) -> Sample:
+    file: dict[str, Json] = json.loads(
+        (MESSAGES / f"workspace.meeting_access.{answer}.sample.json").read_bytes()
+    )
+    status = file["status"]
+    if not isinstance(status, int):
+        raise TypeError(f"the sample of {answer} holds no status")
+    return Sample(status=HTTPStatus(status), body=file["body"])
+
+
+def _replaced(sample: Json, value: Json, *, at: tuple[str, ...]) -> Json:
+    where = f"{'.'.join(at)}: " if at else ""
+    if _type_of(sample) != _type_of(value):
+        raise NotAnAnswerOfTheMonolithError(
+            f"{where}the sample holds {_type_of(sample)}, not {_type_of(value)}"
+        )
+    if isinstance(sample, dict) and isinstance(value, dict):
+        unknown = sorted(value.keys() - sample.keys())
+        if unknown:
+            raise NotAnAnswerOfTheMonolithError(
+                f"{where}the sample holds no field {', '.join(unknown)}"
+            )
+        return {
+            name: _replaced(held, value[name], at=(*at, name)) if name in value else held
+            for name, held in sample.items()
         }
-    ],
-}
-SERVICE_TOKEN_REFUSED: Json = {
-    "jsonapi": {"version": "1.1"},
-    "errors": [{"status": "401", "detail": "Unauthorized."}],
-}
+    if isinstance(sample, list) and isinstance(value, list):
+        if not sample and value:
+            raise NotAnAnswerOfTheMonolithError(
+                f"{where}the sample's list is empty, so the type of its elements is unknown"
+            )
+        if sample and not value:
+            raise NotAnAnswerOfTheMonolithError(
+                f"{where}the sample's list holds elements; an empty one is another sample's"
+            )
+        return [
+            _replaced(sample[0], element, at=(*at, str(index)))
+            for index, element in enumerate(value)
+        ]
+    return value
+
+
+def _type_of(value: Json) -> str:
+    return _JSON_TYPES[type(value)]
 
 
 def a_workspace_id() -> uuid.UUID:
@@ -51,6 +121,10 @@ class _Answer:
     headers: dict[str, str] = field(default_factory=dict)
 
 
+def _answer_of(sample: Sample) -> _Answer:
+    return _Answer(status=sample.status, body=json.dumps(sample.body).encode())
+
+
 class FakeMonolith:
     """The monolith's meeting-access endpoint as a real HTTP server: it answers every GET
     with what it was told to, and keeps what it was asked."""
@@ -58,7 +132,7 @@ class FakeMonolith:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._asked: list[Asked] = []
-        self._answer = _Answer(status=HTTPStatus.OK, body=b'{"permissions": [], "limits": null}')
+        self._answer = _answer_of(sample_of(MeetingAccessAnswer.NOT_A_MEMBER))
 
     def answers(
         self,
@@ -71,17 +145,27 @@ class FakeMonolith:
         with self._lock:
             self._answer = _Answer(status=status, body=sent, headers=headers or {})
 
+    def _answers_with(self, sample: Sample) -> None:
+        with self._lock:
+            self._answer = _answer_of(sample)
+
     def answers_permissions(self, *permissions: str) -> None:
-        self.answers(HTTPStatus.OK, {"permissions": list(permissions), "limits": None})
+        """As the monolith answers a member, with the sample's limits; with no permissions,
+        as it answers someone who is not a member."""
+        if not permissions:
+            self._answers_with(sample_of(MeetingAccessAnswer.NOT_A_MEMBER))
+            return
+        member = sample_of(MeetingAccessAnswer.MEMBER)
+        self._answers_with(member.replacing({"permissions": list(permissions)}))
 
     def refuses_the_members_token(self) -> None:
         """As the monolith answers for a member's token it refuses, such as one logged out."""
-        self.answers(HTTPStatus.UNAUTHORIZED, MEMBERS_TOKEN_REFUSED)
+        self._answers_with(sample_of(MeetingAccessAnswer.MEMBERS_TOKEN_REFUSED))
 
     def refuses_the_service_token(self) -> None:
         """As the monolith answers for a service token it does not hold, whatever the
         member's token."""
-        self.answers(HTTPStatus.UNAUTHORIZED, SERVICE_TOKEN_REFUSED)
+        self._answers_with(sample_of(MeetingAccessAnswer.SERVICE_TOKEN_REFUSED))
 
     @property
     def asked(self) -> list[Asked]:

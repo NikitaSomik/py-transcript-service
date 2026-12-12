@@ -1,0 +1,7 @@
+{
+    "status": 200,
+    "body": {
+        "permissions": ["view", "manage_workspace", "work_on_tasks", "delete_tasks", "manage_billing", "host_meetings"],
+        "limits": null
+    }
+}

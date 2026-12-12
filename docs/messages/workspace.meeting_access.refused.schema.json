@@ -1,0 +1,53 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "workspace.meeting_access.refused",
+    "description": "The body of GET /internal/v1/workspaces/{id}/meeting-access answering 401. With the code member_access_token_refused the member's token was refused, which a service tells the member; without a code the service's own token was refused, which is the service's misconfiguration (ADR 0045, 0050).",
+    "type": "object",
+    "properties": {
+        "jsonapi": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "const": "1.1"
+                }
+            },
+            "required": [
+                "version"
+            ],
+            "additionalProperties": false
+        },
+        "errors": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "type": "string"
+                    },
+                    "detail": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "enum": [
+                            "member_access_token_refused"
+                        ]
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "status",
+                    "detail"
+                ],
+                "additionalProperties": false
+            }
+        }
+    },
+    "required": [
+        "jsonapi",
+        "errors"
+    ],
+    "additionalProperties": false
+}
