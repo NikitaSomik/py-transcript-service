@@ -8,11 +8,11 @@ import httpx
 import pytest
 
 from tests.monolith import (
-    MEMBERS_TOKEN_REFUSED,
-    SERVICE_TOKEN_REFUSED,
     FakeMonolith,
     Json,
+    MeetingAccessAnswer,
     a_workspace_id,
+    sample_of,
 )
 from transcript.domain.access import (
     AccessToken,
@@ -56,9 +56,8 @@ async def test_the_access_of_a_member_is_asked_with_the_service_token_and_their_
 ) -> None:
     workspace_id = a_workspace_id()
     token = secrets.token_urlsafe(32)
-    monolith.answers(
-        HTTPStatus.OK,
-        {"permissions": ["view", "host_meetings"], "limits": {"participants": 10, "minutes": 60}},
+    monolith.answers_with(
+        sample_of(MeetingAccessAnswer.MEMBER).replacing({"permissions": ["view", "host_meetings"]})
     )
 
     access = await access_of(monolith.url, client, service_token=token).of_member(
@@ -132,10 +131,20 @@ async def test_a_members_token_the_monolith_refuses_is_refused(
     )
 
 
+async def test_a_refusal_of_transcripts_service_token_leaves_the_access_unknown(
+    monolith: FakeMonolith, client: httpx.AsyncClient
+) -> None:
+    monolith.refuses_the_service_token()
+
+    with pytest.raises(AccessUnknownError) as unknown:
+        await access_of(monolith.url, client).of_member(a_workspace_id(), TOKEN)
+
+    assert unknown.value.cause == "answered 401"
+
+
 @pytest.mark.parametrize(
     "refusal",
     [
-        pytest.param(SERVICE_TOKEN_REFUSED, id="the service token refused"),
         pytest.param(b"", id="no body"),
         pytest.param(b"<html>", id="not JSON"),
         pytest.param({"errors": {"code": "member_access_token_refused"}}, id="errors not a list"),
@@ -151,7 +160,7 @@ async def test_a_members_token_the_monolith_refuses_is_refused(
         ),
     ],
 )
-async def test_a_401_that_does_not_refuse_the_members_token_leaves_the_access_unknown(
+async def test_a_401_of_a_misbehaving_monolith_leaves_the_access_unknown(
     monolith: FakeMonolith, client: httpx.AsyncClient, refusal: Json | bytes
 ) -> None:
     monolith.answers(HTTPStatus.UNAUTHORIZED, refusal)
@@ -162,10 +171,12 @@ async def test_a_401_that_does_not_refuse_the_members_token_leaves_the_access_un
     assert unknown.value.cause == "answered 401"
 
 
-async def test_the_members_token_refusal_with_another_status_leaves_the_access_unknown(
+async def test_a_403_refusing_the_members_token_of_a_misbehaving_monolith_leaves_the_access_unknown(
     monolith: FakeMonolith, client: httpx.AsyncClient
 ) -> None:
-    monolith.answers(HTTPStatus.FORBIDDEN, MEMBERS_TOKEN_REFUSED)
+    monolith.answers(
+        HTTPStatus.FORBIDDEN, sample_of(MeetingAccessAnswer.MEMBERS_TOKEN_REFUSED).body
+    )
 
     with pytest.raises(AccessUnknownError) as unknown:
         await access_of(monolith.url, client).of_member(a_workspace_id(), TOKEN)
@@ -182,7 +193,7 @@ async def test_the_members_token_refusal_with_another_status_leaves_the_access_u
         HTTPStatus.SERVICE_UNAVAILABLE,
     ],
 )
-async def test_an_answer_other_than_200_leaves_the_access_unknown(
+async def test_a_misbehaving_monolith_answering_other_than_200_leaves_the_access_unknown(
     monolith: FakeMonolith, client: httpx.AsyncClient, status: HTTPStatus
 ) -> None:
     workspace_id = a_workspace_id()
@@ -199,7 +210,7 @@ async def test_an_answer_other_than_200_leaves_the_access_unknown(
     assert TOKEN.raw not in str(unknown.value)
 
 
-async def test_a_redirect_is_not_followed_and_leaves_the_access_unknown(
+async def test_a_redirect_of_a_misbehaving_monolith_is_not_followed_and_leaves_the_access_unknown(
     monolith: FakeMonolith, client: httpx.AsyncClient
 ) -> None:
     monolith.answers(HTTPStatus.FOUND, b"", headers={"Location": f"{monolith.url}/elsewhere"})
@@ -226,7 +237,7 @@ async def test_a_redirect_is_not_followed_and_leaves_the_access_unknown(
         pytest.param(b"[" * 10_000 + b"]" * 10_000, id="nested deeper than json can read"),
     ],
 )
-async def test_an_answer_transcript_cannot_read_leaves_the_access_unknown(
+async def test_an_answer_of_a_misbehaving_monolith_transcript_cannot_read_leaves_the_access_unknown(
     monolith: FakeMonolith, client: httpx.AsyncClient, answer: bytes
 ) -> None:
     monolith.answers(HTTPStatus.OK, answer)
