@@ -100,7 +100,8 @@ the plan goes back to Nikita.
   behind a port (`FakeSpeechRecognizer`, `FakeAudioStore`) only what its adapter's own
   tests show it returning or raising against the real thing (`WhisperSpeechRecognizer` on
   the recordings in `tests/speech/`, `S3AudioStore` on RustFS, as S3's documentation
-  describes it).
+  describes it). An error injected to stand for a bug (`Speech(breaks_with=...)`) is no
+  answer of the real thing and needs no source; the test says it stands for a bug.
 - A migration, the wiring of an entrypoint, a rename, a refactor under existing tests and docs need no
   new test first; `make verify` covers them.
 

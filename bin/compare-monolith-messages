@@ -22,9 +22,11 @@ trap 'rm -f "$fetched"' EXIT
 drifted=()
 for copy in "${copies[@]}"; do
     name=$(basename "$copy")
-    status=$(curl --silent --show-error --max-time 20 --output "$fetched" --write-out '%{http_code}' \
-        "$source/$name")
-    if [ "$status" = 404 ]; then
+    if ! status=$(curl --silent --show-error --max-time 20 --output "$fetched" --write-out '%{http_code}' \
+        "$source/$name"); then
+        echo "$name: the monolith could not be read in full (HTTP ${status:-none})"
+        drifted+=("$name")
+    elif [ "$status" = 404 ]; then
         echo "$name: the monolith holds no such file"
         drifted+=("$name")
     elif [ "$status" != 200 ]; then
