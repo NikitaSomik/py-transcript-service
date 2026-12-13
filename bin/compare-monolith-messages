@@ -3,7 +3,8 @@
 # for byte: the fakes of the monolith answer with these samples, so a copy that drifted from
 # the monolith's lets a test pass against an answer the monolith no longer gives (monolith ADR
 # 0050). CI runs it on a pull request, on a push to main and daily. It exits 1 when a copy
-# drifted and 2 when the monolith could not be read, since only the first is fixed by copying.
+# drifted, even if another file could not be read, since a drift is known and fixed by
+# copying, and 2 when nothing drifted but the monolith could not be read.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,10 +49,14 @@ if [ ${#drifted[@]} -gt 0 ]; then
     echo
     echo "Copy the monolith's files again, then fix the tests whose fakes they change:"
     echo "$source"
-    exit 1
 fi
 if [ ${#unread[@]} -gt 0 ]; then
     echo
-    echo "The monolith could not be read, so nothing is known of these files. Run the comparison again."
+    echo "The monolith could not be read, so nothing is known of ${unread[*]}. Run the comparison again."
+fi
+if [ ${#drifted[@]} -gt 0 ]; then
+    exit 1
+fi
+if [ ${#unread[@]} -gt 0 ]; then
     exit 2
 fi
