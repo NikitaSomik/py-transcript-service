@@ -126,7 +126,8 @@ the plan goes back to Nikita.
   request has its number, and `Date` once it reaches `main`, from git history.
 - Commit the work locally, not pushed: `security-review` reads the commits against
   `origin/HEAD`, which a fresh clone may lack (`git remote set-head origin main`).
-- Run the `project-review` skill, which reads the plan of the branch, and the
+- Run the `project-review` skill, which reads the plan of the branch, `/code-review`,
+  which hunts the generic bugs that `project-review` leaves to it, and the
   `security-review` skill. Fix what they must; answer each "should fix" with a fix or a
   reason; bring their questions to Nikita. After a fix, `make verify` runs again and the
   fix is committed before the report.

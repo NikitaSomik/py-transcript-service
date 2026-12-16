@@ -62,8 +62,8 @@ Python runs on the host through [uv](https://docs.astral.sh/uv/), at the version
   configs (`ruff.toml`, `mypy.ini`, `pytest.ini`), no `# noqa`, no
   `# type: ignore`, no `pytest.skip` or `xfail`, no test expectation changed to fit the
   code unless the change of behaviour was agreed.
-- Before a change is shown for a pull request, the `project-review` and `security-review`
-  skills have gone through it, and each finding is fixed or answered.
+- Before a change is shown for a pull request, the `project-review`, `code-review` and
+  `security-review` skills have gone through it, and each finding is fixed or answered.
 
 ## Rules the code does not show at a glance
 
