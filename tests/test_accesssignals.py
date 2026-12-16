@@ -24,7 +24,7 @@ from transcript.accesssignals.signals import (
     UnparsedSignalError,
     parse_signal,
 )
-from transcript.domain.access import AccessToken
+from transcript.domain.access import AccessToken, TokenId
 from transcript.domain.recording import UserId
 
 pytestmark = pytest.mark.anyio
@@ -44,10 +44,10 @@ def sample_user_id() -> UserId:
     return UserId(user_id)
 
 
-def sample_jti() -> str:
+def sample_jti() -> TokenId:
     jti = signal_sample_of(SignalType.LOGGED_OUT)["jti"]
     assert isinstance(jti, str)
-    return jti
+    return TokenId(jti)
 
 
 def logged_out_token(user_id: UserId) -> AccessToken:
@@ -133,9 +133,9 @@ def test_a_field_the_monolith_adds_is_ignored(signal: SignalType) -> None:
     )
 
 
-def test_the_schemas_bounds_on_a_member_are_the_parsers() -> None:
-    schema = signal_schema_of(SignalType.MEMBERSHIP_ENDED)
-    properties = schema["properties"]
+@pytest.mark.parametrize("signal", MEMBER_SIGNALS)
+def test_the_schemas_bounds_on_a_member_are_the_parsers(signal: SignalType) -> None:
+    properties = signal_schema_of(signal)["properties"]
     assert isinstance(properties, dict)
     user_id = properties["user_id"]
     workspace_id = properties["workspace_id"]
@@ -145,6 +145,14 @@ def test_the_schemas_bounds_on_a_member_are_the_parsers() -> None:
     assert workspace_id["pattern"] == (
         "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     )
+
+
+def test_the_schemas_bound_on_a_token_id_is_the_parsers() -> None:
+    properties = signal_schema_of(SignalType.LOGGED_OUT)["properties"]
+    assert isinstance(properties, dict)
+    jti = properties["jti"]
+    assert isinstance(jti, dict)
+    assert (jti["type"], jti["minLength"]) == ("string", 1)
 
 
 @pytest.mark.parametrize(

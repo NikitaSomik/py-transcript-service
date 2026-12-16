@@ -47,7 +47,7 @@ and `MonolithAccess` answers it over HTTP with a timeout.
   asked before it.) While the consumer is disconnected, no answer lives more than 5
   minutes, counted from the loss for those already kept; it reconnects after a delay
   drawn from zero up to 5 seconds, a range that doubles with each refused attempt up to a
-  minute, as Meet does, and empties the cache before it reads. Its queue is named by the
+  minute, as agreed with Meet's ticket 038, and empties the cache before it reads. Its queue is named by the
   broker, exclusive and deleted with the connection; it acknowledges each message after
   the forget, and a message it cannot parse is logged, acknowledged and counted. RabbitMQ
   is reached with `aio-pika`, a new dependency agreed with this record and pinned in

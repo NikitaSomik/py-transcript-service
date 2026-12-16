@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from uuid import UUID
 
+from transcript.domain.access import TokenId
 from transcript.domain.recording import HIGHEST_USER_ID, UserId
 
 # The schema's pattern: a UUID in its canonical form only, as the monolith writes it.
@@ -32,7 +33,7 @@ class MemberPermissionsChanged:
 class LoggedOut:
     """The access token with this id was logged out."""
 
-    jti: str
+    jti: TokenId
 
 
 type Signal = MembershipEnded | MemberPermissionsChanged | LoggedOut
@@ -56,7 +57,7 @@ def parse_signal(type_name: str | None, body: bytes) -> Signal:
             jti = _fields_of(body).get("jti")
             if not isinstance(jti, str) or jti == "":
                 raise UnparsedSignalError("its jti is not a token id")
-            return LoggedOut(jti=jti)
+            return LoggedOut(jti=TokenId(jti))
         case _:
             raise UnparsedSignalError("its type is none of the signals Transcript reads")
 

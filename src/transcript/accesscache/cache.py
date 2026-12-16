@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -13,9 +14,12 @@ from transcript.domain.access import (
     AccessUnknownError,
     MemberAccess,
     Permission,
+    TokenId,
 )
 from transcript.domain.recording import UserId
 from transcript.monolith.access import can_be_a_workspace
+
+logger = logging.getLogger(__name__)
 
 ACCESS_IS_KEPT_WITHOUT_SIGNALS_FOR = timedelta(minutes=5)
 ACCESS_IS_KEPT_WITH_SIGNALS_FOR = timedelta(minutes=15)
@@ -32,7 +36,7 @@ class _TokenIn:
     workspace_id: UUID
     token: str = field(repr=False)
     user_id: UserId = field(compare=False)
-    jti: str = field(compare=False, repr=False)
+    jti: TokenId = field(compare=False, repr=False)
 
     def is_member(self, workspace_id: UUID, user_id: UserId) -> bool:
         return self.workspace_id == workspace_id and self.user_id == user_id
@@ -116,7 +120,7 @@ class AccessCache:
         """Forget every answer kept for the member in the workspace, whatever their token."""
         self._forget(lambda asked: asked.is_member(workspace_id, user_id))
 
-    def forget_token(self, jti: str) -> None:
+    def forget_token(self, jti: TokenId) -> None:
         """Forget every answer kept for the token with this id, in every workspace."""
         self._forget(lambda asked: asked.jti == jti)
 
@@ -178,6 +182,10 @@ class AccessCache:
                 del self._calls[asked]
 
         if stale:
+            logger.info(
+                "an answer asked before a signal named its member or token is not kept",
+                extra={"workspace_id": str(asked.workspace_id), "user_id": asked.user_id},
+            )
             return access
         # An id the monolith cannot have is refused without a call, so keeping its refusal
         # saves nothing and would let made-up ids fill the memory.

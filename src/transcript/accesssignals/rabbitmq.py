@@ -1,10 +1,11 @@
+import asyncio
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Mapping
 from contextlib import asynccontextmanager
 from typing import Self
 
 import aio_pika
-from aio_pika.abc import AbstractIncomingMessage, AbstractQueueIterator
+from aio_pika.abc import AbstractConnection, AbstractIncomingMessage, AbstractQueueIterator
 from aio_pika.exceptions import AMQPError, ChannelInvalidStateError
 
 from transcript.accesssignals.consumer import Delivery, SignalQueueUnavailableError
@@ -37,14 +38,14 @@ class RabbitMQSignalQueue:
             ) from error
         try:
             messages = await self._queue_on(connection)
-            async with messages:
+            try:
                 yield _Deliveries(messages)
+            finally:
+                await self._closed_quietly(messages.close())
         finally:
-            # A connection already lost has nothing left to close.
-            with contextlib.suppress(*_UNAVAILABLE):
-                await connection.close()
+            await self._closed_quietly(connection.close())
 
-    async def _queue_on(self, connection: aio_pika.abc.AbstractConnection) -> AbstractQueueIterator:
+    async def _queue_on(self, connection: AbstractConnection) -> AbstractQueueIterator:
         within = self._answers_within
         try:
             channel = await connection.channel()
@@ -54,11 +55,22 @@ class RabbitMQSignalQueue:
             )
             queue = await channel.declare_queue(exclusive=True, auto_delete=True, timeout=within)
             await queue.bind(exchange, timeout=within)
-            return queue.iterator()
+            messages = queue.iterator()
+            async with asyncio.timeout(within):
+                await messages.consume()
         except _UNAVAILABLE as error:
             raise SignalQueueUnavailableError(
                 f"declare a queue on the exchange {self._exchange}: {type(error).__name__}: {error}"
             ) from error
+        return messages
+
+    async def _closed_quietly(self, closing: Awaitable[object]) -> None:
+        """A connection already lost, or a broker that no longer answers, has nothing left to
+        close in time: the connection is dropped either way, and its queue with it. A failure
+        to give back the messages not yet handled comes as a group."""
+        with contextlib.suppress(*_UNAVAILABLE, ExceptionGroup):
+            async with asyncio.timeout(self._answers_within):
+                await closing
 
 
 class _Deliveries:
@@ -69,23 +81,24 @@ class _Deliveries:
         return self
 
     async def __anext__(self) -> Delivery:
-        message = await anext(self._messages)
+        try:
+            message = await anext(self._messages)
+        except _UNAVAILABLE as error:
+            raise SignalQueueUnavailableError(
+                f"read a signal: {type(error).__name__}: {error}"
+            ) from error
         return Delivery(
-            type_name=_type_of(message),
+            type_name=type_name_in(message.headers),
             body=message.body,
             acknowledge=lambda: _acknowledge(message),
         )
 
 
-def _type_of(message: AbstractIncomingMessage) -> str | None:
+def type_name_in(headers: Mapping[str, object]) -> str | None:
     """The `type` header, where Symfony's `InteropSerializer` writes the type name; not the
-    message's `type` property."""
-    type_name = message.headers.get("type")
-    if isinstance(type_name, bytes):
-        try:
-            return type_name.decode()
-        except UnicodeDecodeError:
-            return None
+    message's `type` property. pamqp decodes a header to `str`, and to `bytes` only when it
+    is no UTF-8, which is no type name either."""
+    type_name = headers.get("type")
     if isinstance(type_name, str):
         return type_name
     return None

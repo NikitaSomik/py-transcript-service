@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from transcript.accesssignals.signals import (
     UnparsedSignalError,
     parse_signal,
 )
+from transcript.domain.access import TokenId
 from transcript.domain.recording import UserId
 
 logger = logging.getLogger(__name__)
@@ -31,7 +33,7 @@ _TYPE_LOGGED_AT_MOST = 100
 class KeptAccess(Protocol):
     def forget_member(self, workspace_id: UUID, user_id: UserId) -> None: ...
 
-    def forget_token(self, jti: str) -> None: ...
+    def forget_token(self, jti: TokenId) -> None: ...
 
     def empty_and_follow_signals(self) -> None: ...
 
@@ -122,6 +124,7 @@ class AccessSignals:
     async def _follow_and_reconnect(self) -> None:
         refused_in_a_row = 0
         while True:
+            attempted = time.perf_counter()
             try:
                 async with self._queue.connected() as deliveries:
                     refused_in_a_row = 0
@@ -141,7 +144,11 @@ class AccessSignals:
             logger.warning(
                 "the signals of the monolith are not followed: %s",
                 why,
-                extra={"error": why, "reconnect_in_seconds": round(delay, 3)},
+                extra={
+                    "error": why,
+                    "duration_ms": round((time.perf_counter() - attempted) * 1000, 3),
+                    "reconnect_in_seconds": round(delay, 3),
+                },
             )
             refused_in_a_row += 1
             await self._wait(delay)

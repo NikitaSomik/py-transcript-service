@@ -16,6 +16,7 @@ from transcript.domain.access import (
     AccessTokenRefusedError,
     AccessUnknownError,
     MemberAccess,
+    TokenId,
 )
 from transcript.domain.recording import UserId
 
@@ -36,7 +37,7 @@ def token_of(
     """A token of the user as the monolith issues one at ten o'clock: good for fifteen
     minutes, longer than any answer is kept, unless it is said to expire sooner. No two are
     alike, as two devices of the user hold two."""
-    jti = secrets.token_hex(16)
+    jti = TokenId(secrets.token_hex(16))
     return AccessToken(
         raw=f"the access token {jti} of user {user_id}",
         jti=jti,

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import jwt
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
-from transcript.domain.access import AccessToken
+from transcript.domain.access import AccessToken, TokenId
 from transcript.domain.recording import HIGHEST_USER_ID, UserId
 
 _A_USER_ID = re.compile(r"[0-9]+")
@@ -51,7 +51,7 @@ class AccessTokenVerifier:
         if not isinstance(jti, str) or jti == "":
             raise InvalidAccessTokenError("its jti is not a token id")
         return AccessToken(
-            raw=token, jti=jti, user_id=UserId(user_id), expires_at=_expiry_of(claims)
+            raw=token, jti=TokenId(jti), user_id=UserId(user_id), expires_at=_expiry_of(claims)
         )
 
 

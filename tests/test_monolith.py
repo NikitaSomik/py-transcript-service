@@ -20,6 +20,7 @@ from transcript.domain.access import (
     AccessUnknownError,
     MemberAccess,
     Permission,
+    TokenId,
 )
 from transcript.domain.recording import UserId
 from transcript.logs import REQUEST_ID
@@ -31,7 +32,7 @@ ANSWERS_WITHIN = 0.5
 USER = UserId(7)
 TOKEN = AccessToken(
     raw="eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiI3In0.c2lnbmF0dXJl",
-    jti="5d0c8e2a7f914b36a1e9c04f62b8d317",
+    jti=TokenId("5d0c8e2a7f914b36a1e9c04f62b8d317"),
     user_id=USER,
     expires_at=datetime(2126, 11, 14, 10, 15, tzinfo=UTC),
 )
