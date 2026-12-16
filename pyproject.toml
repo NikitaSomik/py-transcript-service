@@ -5,6 +5,7 @@ description = "Transcript: the speech-to-text service of the team workspace plat
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "aio-pika==10.2.7",
     "av==19.0.2",
     "boto3==1.44.15",
     "cryptography==50.0.2",

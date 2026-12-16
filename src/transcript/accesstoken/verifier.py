@@ -12,7 +12,8 @@ _A_USER_ID = re.compile(r"[0-9]+")
 
 class InvalidAccessTokenError(Exception):
     """Every token Transcript does not take: forged, expired, without an expiry or with one
-    past the years Python counts, signed with anything but RS256, or naming no user."""
+    past the years Python counts, signed with anything but RS256, naming no user, or without
+    the id a logout names."""
 
 
 class AccessTokenVerifier:
@@ -23,8 +24,8 @@ class AccessTokenVerifier:
         self._public_key = public_key
 
     def verify(self, token: str) -> AccessToken:
-        """The token with the user it names in `sub` and its expiry, once its signature and
-        expiry hold."""
+        """The token with its id in `jti`, the user it names in `sub` and its expiry, once its
+        signature and expiry hold."""
         try:
             claims = jwt.decode(
                 token,
@@ -35,7 +36,7 @@ class AccessTokenVerifier:
                 algorithms=["RS256"],
                 # `iat` is not checked: a token issued by a monolith whose clock is a second
                 # ahead is still a valid one, as Meet takes it.
-                options={"require": ["exp", "sub"], "verify_iat": False},
+                options={"require": ["exp", "sub", "jti"], "verify_iat": False},
             )
         except jwt.InvalidTokenError as error:
             raise InvalidAccessTokenError(str(error)) from error
@@ -45,7 +46,13 @@ class AccessTokenVerifier:
         user_id = int(subject)
         if not 0 < user_id <= HIGHEST_USER_ID:
             raise InvalidAccessTokenError("its sub is not a user id")
-        return AccessToken(raw=token, user_id=UserId(user_id), expires_at=_expiry_of(claims))
+        # A token without an id could not be forgotten when it is logged out (monolith 0045).
+        jti: object = claims["jti"]
+        if not isinstance(jti, str) or jti == "":
+            raise InvalidAccessTokenError("its jti is not a token id")
+        return AccessToken(
+            raw=token, jti=jti, user_id=UserId(user_id), expires_at=_expiry_of(claims)
+        )
 
 
 def _expiry_of(claims: dict[str, object]) -> datetime:

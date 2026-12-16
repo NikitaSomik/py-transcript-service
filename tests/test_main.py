@@ -24,7 +24,7 @@ def test_run_refuses_a_command_it_does_not_have(command: list[str]) -> None:
         pytest.param(
             ["api"],
             "LISTEN_ADDR, DATABASE_URL, S3_URL, RECORDINGS_TOKEN, ACCESS_TOKEN_PUBLIC_KEY,"
-            " MONOLITH_URL, TRANSCRIPT_SERVICE_TOKEN",
+            " MONOLITH_URL, TRANSCRIPT_SERVICE_TOKEN, RABBITMQ_URL, ACCESS_SIGNALS_EXCHANGE",
             id="api",
         ),
         pytest.param(

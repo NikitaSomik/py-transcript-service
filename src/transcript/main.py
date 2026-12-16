@@ -3,6 +3,7 @@ import contextlib
 import functools
 import logging
 import os
+import secrets
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -12,6 +13,8 @@ import httpx
 import uvicorn
 
 from transcript.accesscache.cache import AccessCache, ticks_every
+from transcript.accesssignals.consumer import AccessSignals
+from transcript.accesssignals.rabbitmq import RabbitMQSignalQueue
 from transcript.accesstoken.verifier import AccessTokenVerifier
 from transcript.config import (
     ApiConfig,
@@ -58,6 +61,7 @@ POSTGRESQL_ANSWERS_WITHIN_SECONDS = 2.0
 # A reader waits on the monolith; past this the read is answered 503, never guessed.
 MONOLITH_ANSWERS_WITHIN_SECONDS = 2.0
 SWEEP_EXPIRED_ACCESS_EVERY_SECONDS = 60
+RABBITMQ_ANSWERS_WITHIN_SECONDS = 5.0
 
 # A worker gives PostgreSQL longer than a hand-over gets: a save given up on throws away the
 # attempt's recognition, and nobody waits on the worker's answer.
@@ -117,6 +121,17 @@ async def _serve_api(config: ApiConfig) -> None:
             monotonic_clock=time.monotonic,
             registry=registry,
         )
+        signals = AccessSignals(
+            RabbitMQSignalQueue(
+                config.rabbitmq_url,
+                exchange=config.access_signals_exchange,
+                answers_within=RABBITMQ_ANSWERS_WITHIN_SECONDS,
+            ),
+            access=access,
+            random=secrets.SystemRandom(),
+            wait=asyncio.sleep,
+            registry=registry,
+        )
         app = create_app(
             dependencies=[PostgreSQL(pool), S3Endpoint(config.s3_url, s3_client)],
             registry=registry,
@@ -140,6 +155,10 @@ async def _serve_api(config: ApiConfig) -> None:
                     access_tokens=AccessTokenVerifier(config.access_token_public_key),
                 ),
             ],
+            running_beside=[
+                access.running(ticks_every(SWEEP_EXPIRED_ACCESS_EVERY_SECONDS)),
+                signals.running(),
+            ],
         )
         server = uvicorn.Server(
             uvicorn.Config(
@@ -151,8 +170,7 @@ async def _serve_api(config: ApiConfig) -> None:
                 server_header=False,
             )
         )
-        async with access.running(ticks_every(SWEEP_EXPIRED_ACCESS_EVERY_SECONDS)):
-            await server.serve()
+        await server.serve()
 
 
 async def _run_worker(config: WorkerConfig, stop: asyncio.Event) -> None:

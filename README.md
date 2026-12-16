@@ -26,8 +26,8 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease it renews and three tries, the next after about 30 s, then 2 min; a worker whose lease ran out writes nothing; a stopped worker gives its transcription back; an unexpected error fails the attempt, not the worker | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
 | Where is the audio kept? | In storage reached through the S3 API only; RustFS in development; `/ready` checks it with an anonymous request | [0011](docs/adr/0011-recordings-are-kept-in-s3-storage-run-by-rustfs-in-development.md) |
 | What happens to the audio? | Read through `AudioStore`, deleted once the transcription is final; a deletion that fails is done later by the worker | [0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) |
-| Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith with Transcript's own token and the member's access token, and kept per token for up to 5 minutes, never past its expiry (forgotten on its signal once signals are built); the access token verified with the monolith's public key, RS256 only; `401` for a token the monolith refuses, `404` out of reach, `503` when the monolith is down and nothing is kept; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md), [0012](docs/adr/0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
-| How do the tests know what the monolith answers? | Its fake answers only with the monolith's samples of the meeting-access endpoint, copied byte for byte into `docs/messages/`, a test replacing only the values of fields a sample holds; `bin/compare-monolith-messages` compares the copy with the monolith's `main` in CI on each pull request, on a push to `main` and daily | [monolith 0046](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0046-a-signal-for-the-services-leaves-as-json-under-a-type-name-of-ours.md), [monolith 0050](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0050-an-internal-endpoints-answers-have-samples-the-services-fakes-answer-with.md) |
+| Who reads a transcript? | Whoever may `view` the workspace, asked of the monolith with Transcript's own token and the member's access token, and kept per token for up to 15 minutes while the monolith's signals are followed and 5 minutes while they are not, never past its expiry, forgotten when a signal names the member or the token; the access token verified with the monolith's public key, RS256 only; `401` for a token the monolith refuses, `404` out of reach, `503` when the monolith is down and nothing is kept; read when the page loads | [0007](docs/adr/0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md), [0012](docs/adr/0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
+| How do the tests know what the monolith answers? | Its fake answers only with the monolith's samples of the meeting-access endpoint, and the fake broker delivers only its samples of the signals, checked against their schemas' required fields and bounds, all copied byte for byte into `docs/messages/`, a test replacing only the values of fields a sample holds; `bin/compare-monolith-messages` compares the copy with the monolith's `main` in CI on each pull request, on a push to `main` and daily | [monolith 0046](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0046-a-signal-for-the-services-leaves-as-json-under-a-type-name-of-ours.md), [monolith 0050](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0050-an-internal-endpoints-answers-have-samples-the-services-fakes-answer-with.md) |
 | What serves the API? | FastAPI on uvicorn, with the monolith's JSON:API responses | [0008](docs/adr/0008-the-http-api-is-served-by-fastapi.md) |
 | How is it watched? | `/metrics` pulled by Prometheus from the API and the worker, JSON logs on standard output that carry ids, never what people said, `/health` and `/ready` | [0009](docs/adr/0009-transcript-exposes-prometheus-metrics-and-json-logs.md) |
 | How does the schema change? | SQL files shipped in the package, applied in order by `transcript migrate`, forward only | [0010](docs/adr/0010-migrations-are-sql-files-applied-by-transcripts-own-command.md) |
@@ -107,17 +107,17 @@ volume. Each transcript records the model, the revision and the engine that reco
 
 The meeting's page sends `GET /api/v1/meetings/{id}/transcript` with the `access_token`
 cookie the monolith set. Transcript verifies the token with the monolith's public key,
-takes only RS256 and needs an expiry and a user id in `sub`, finds the transcript by its
+takes only RS256 and needs an expiry, a user id in `sub` and the token's id in `jti`, finds the transcript by its
 meeting and asks the monolith what the user may do in the transcript's workspace:
 `GET /internal/v1/workspaces/{id}/meeting-access`, with `TRANSCRIPT_SERVICE_TOKEN` in
 `Authorization` and the member's access token in `Member-Access-Token`, so that the
 monolith takes the user from the token and refuses one logged out
 ([0045](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
-The answer is kept per access token and workspace: 5 minutes for a member with
-permissions, 30 seconds for anyone else, and never past the token's expiry. A second
-device of the member has a token of its own and gets an answer of its own; a failed call,
-or a token the monolith refused, is not kept. A member with `view` gets a JSON:API
-document:
+The answer is kept per access token and workspace: for a member with `view`, 15 minutes
+while Transcript follows the monolith's signals and 5 minutes while it does not; 30
+seconds for anyone else; and never past the token's expiry. A second device of the member
+has a token of its own and gets an answer of its own; a failed call, or a token the
+monolith refused, is not kept. A member with `view` gets a JSON:API document:
 
 ```json
 {"jsonapi": {"version": "1.1"},
@@ -134,15 +134,38 @@ monolith writes them; a phrase's times keep their milliseconds.
 
 | Status | When |
 |---|---|
-| `401` | No cookie, or a token that is expired, forged, signed with another key or algorithm, or names no user, checked before anything else; or a token the monolith refuses, such as one logged out, which gets `404` for a meeting without a transcript, since Transcript looks for the transcript before it asks the monolith |
+| `401` | No cookie, or a token that is expired, forged, signed with another key or algorithm, names no user or has no `jti`, checked before anything else; or a token the monolith refuses, such as one logged out, which gets `404` for a meeting without a transcript, since Transcript looks for the transcript before it asks the monolith |
 | `404` | The meeting has no transcript, the user is not a member of its workspace or may not `view` it, or the id is not a meeting's: the same answer for all |
 | `503` | The monolith does not answer within two seconds or answers what Transcript cannot read, such as a refusal of Transcript's own service token, or PostgreSQL does not answer within two seconds: never a guess |
+
+### Forgetting a member's access
+
+The monolith publishes a signal when a member leaves a workspace or is removed from it
+(`workspace.membership_ended`), when their role changes
+(`workspace.member_permissions_changed`), and when an access token is logged out
+(`auth.logged_out`), to the RabbitMQ fanout exchange `ACCESS_SIGNALS_EXCHANGE`
+([monolith 0044](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0044-a-change-of-access-is-announced-to-the-services-as-a-signal-to-forget.md),
+[0046](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0046-a-signal-for-the-services-leaves-as-json-under-a-type-name-of-ours.md)).
+The API reads them through a queue of its own, named by the broker and deleted with its
+connection, and forgets every answer kept for that member in that workspace, or for that
+token in any workspace; the next read asks the monolith again. A signal while the monolith
+is being asked lets the answer through to the reads waiting for it and keeps nothing. A
+message of another type, or a body that is not the monolith's, is logged, acknowledged and
+counted, and forgets nothing.
+
+When the connection is lost, every answer kept is cut to 5 minutes from the loss, and the
+API connects again after a random delay of up to 5 seconds, a range that doubles with each
+refused attempt up to a minute; it empties what it keeps before it reads again. A broker
+that is down never stops the API. `/metrics` counts the signals handled by type, the
+messages not parsed, the connections and the emptyings. The samples and schemas of the
+signals are copied from the monolith into `docs/messages/`, like those of the
+meeting-access endpoint.
 
 ## Running it
 
 Python and its tools come from [uv](https://docs.astral.sh/uv/getting-started/installation/),
 which installs the version in `.python-version` by itself. PostgreSQL and RustFS run in
-Docker.
+Docker; the API also needs the monolith's RabbitMQ for its signals.
 
 ```sh
 uv sync --locked   # the virtual environment, from uv.lock
@@ -155,7 +178,7 @@ The image has one entrypoint, `transcript`, with a command:
 
 | Command | Does | Variables |
 |---|---|---|
-| `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials), `RECORDINGS_TOKEN` (the token Meet presents, a secret), `ACCESS_TOKEN_PUBLIC_KEY` (the monolith's public key for access tokens, the key itself in PEM, not a path), `MONOLITH_URL` (where its internal endpoints answer, `http://…`, no credentials), `TRANSCRIPT_SERVICE_TOKEN` (what Transcript presents there, a secret the monolith holds under the same name) |
+| `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials), `RECORDINGS_TOKEN` (the token Meet presents, a secret), `ACCESS_TOKEN_PUBLIC_KEY` (the monolith's public key for access tokens, the key itself in PEM, not a path), `MONOLITH_URL` (where its internal endpoints answer, `http://…`, no credentials), `TRANSCRIPT_SERVICE_TOKEN` (what Transcript presents there, a secret the monolith holds under the same name), `RABBITMQ_URL` (the monolith's RabbitMQ, `amqp://…` or `amqps://…`, a secret since it holds the password), `ACCESS_SIGNALS_EXCHANGE` (the fanout exchange of the monolith's signals, `access_signals`) |
 | `transcript worker` | Runs the worker and serves its `/metrics` | `METRICS_LISTEN_ADDR` (`host:port`), `DATABASE_URL`, `S3_URL`, `S3_BUCKET` (where Meet's Egress writes the tracks), `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (the bucket's keys, the second a secret), `WHISPER_MODEL` (the model's size, such as `tiny`), `WHISPER_MODEL_REVISION` (the commit of its weights on Hugging Face, 40 hex digits), `WHISPER_MODELS_DIR` (where the model is kept), `LEASE_SECONDS` and `LEASE_RENEWED_EVERY_SECONDS` (whole seconds, the lease a day at most, the renewal less than half the lease) |
 | `transcript migrate` | Applies the SQL files of `src/transcript/postgres/migrations/` the database lacks, in order | `DATABASE_URL` |
 
@@ -172,6 +195,7 @@ beside this repository:
   echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../php-workspace-service/config/jwt/public.pem)\""
   echo "TRANSCRIPT_SERVICE_TOKEN=$(grep '^TRANSCRIPT_SERVICE_TOKEN=' ../php-workspace-service/.env.local | cut -d= -f2-)"
   echo "MONOLITH_URL=http://nginx:8080"
+  echo "RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/%2F"
   echo "S3_ACCESS_KEY_ID=transcript"
   echo "S3_SECRET_ACCESS_KEY=transcript-secret"
 } >> .env.local
@@ -179,12 +203,13 @@ beside this repository:
 
 The S3 keys above are RustFS's in `compose.yaml`, for development only.
 
-`MONOLITH_URL` is the port of the monolith's nginx that answers its internal endpoints.
+`MONOLITH_URL` is the port of the monolith's nginx that answers its internal endpoints, and
+`RABBITMQ_URL` its RabbitMQ with the development user of its `docker-compose.yml`.
 Plain `http://` is meant only for a network the services share and nobody else reaches,
 as Docker's is, since the service token and the member's access token travel in headers;
 across hosts, `https://`.
 While Transcript is not on the monolith's network, a read of a transcript is answered
-`503`. Without these variables the database and RustFS still run, which is all the tests
+`503`, and the API keeps trying to connect to RabbitMQ. Without these variables the database and RustFS still run, which is all the tests
 need, and the API keeps restarting with a log line that names the missing ones.
 
 ## How a change is built

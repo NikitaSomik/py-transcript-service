@@ -1,8 +1,8 @@
 # 0012. Transcript keeps a member's access in memory for minutes, and forgets it on the monolith's signal
 
-- Status: proposed — supersedes in part [0007](0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)
+- Status: accepted — supersedes in part [0007](0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #6 (step 1), #12 (keys)
+- Implemented in: #6 (step 1), #12 (keys), #PR (signals)
 
 ## Context
 
@@ -23,25 +23,39 @@ and `MonolithAccess` answers it over HTTP with a timeout.
   `Access`**, the monolith's adapter. The domain, the protocol and `transcript.http` do not
   change; `transcript.main` wires the cache in front of the adapter.
 - **Answers live in a `dict` owned by the event loop**: 5 minutes for an answer with
-  permissions and 30 seconds for one without, and, once keys are tokens (step 2), never
-  past the token's expiry. The clock is passed in, so tests move time instead of sleeping.
+  `view` and 30 seconds for one without, and, once keys are tokens (step 2), never past
+  the token's expiry. An answer with permissions but without `view` is no access for
+  Transcript, since no other permission lets a reader in, so it is kept as a refusal
+  (decided on 2026-12-01; the monolith's 0043 and Meet key the lifetime on any
+  permission). The clock is passed in, so tests move time instead of sleeping.
 - **Concurrent misses for the same key await one call**: the first miss starts the call as
   an `asyncio.Task` stored for the key, and every miss awaits it through `asyncio.shield`,
   so that a reader who leaves does not cancel the call for the others. No dependency is
   added for it.
 - **A failed call is not kept.** `AccessUnknownError` reaches the domain as today, and the
   read is refused with `503`.
-- **Expired answers are swept once a minute** by a task that the API's process starts
-  around its server, and stops and awaits, with the calls still in flight, when the server
-  ends.
+- **Expired answers are swept once a minute** by a task that the application's FastAPI
+  lifespan starts, and stops and awaits, with the calls still in flight, when the
+  application stops. The tests enter the same lifespan.
 - **Signals (step 2).** A consumer in `transcript.accesssignals` reads Transcript's own
   queue on the monolith's fanout exchange and tells the cache to forget a member in a
-  workspace, or a token. Each forget raises a generation counter, so that an answer asked
-  before the signal and returned after it is not stored. While the consumer is
-  disconnected, no answer lives more than 5 minutes; it reconnects after a random delay and
-  empties the cache before it reads. RabbitMQ is reached with `aio-pika`, a new dependency agreed with this
-  record and pinned in `uv.lock`. With signals, an answer with permissions lives 15
-  minutes.
+  workspace, or a token. A forget also takes the calls in flight for what it names out of
+  the cache's calls: their answer still goes to the reads waiting for it, is not stored,
+  and a read after the forget starts a call of its own. (The spec named a generation
+  counter; a counter raised by every forget would also leave unkept the answers of
+  members the signal did not name, and a read after the forget would still join the call
+  asked before it.) While the consumer is disconnected, no answer lives more than 5
+  minutes, counted from the loss for those already kept; it reconnects after a delay
+  drawn from zero up to 5 seconds, a range that doubles with each refused attempt up to a
+  minute, as Meet does, and empties the cache before it reads. Its queue is named by the
+  broker, exclusive and deleted with the connection; it acknowledges each message after
+  the forget, and a message it cannot parse is logged, acknowledged and counted. RabbitMQ
+  is reached with `aio-pika`, a new dependency agreed with this record and pinned in
+  `uv.lock`, behind the consumer's `SignalQueue` port. With signals, an answer with `view`
+  lives 15 minutes.
+- **A logout reaches the answers of its token by its `jti`**, which a token without one
+  could not be found by: Transcript refuses an access token without a `jti` with `401`, as
+  it refuses one without `sub`. The monolith signs every token with one.
 - **Keys (step 2).** Once the endpoint is asked with the member's access token (monolith
   0045), the protocol takes the token instead of the user id, and answers are kept per
   token and workspace. An answer's lifetime runs on the monotonic clock; the wall clock is
@@ -71,10 +85,14 @@ and `MonolithAccess` answers it over HTTP with a timeout.
 - A read whose answer is kept costs no call to the monolith. 0007's consequence, "reading a
   transcript costs one call to the monolith", becomes one call per member and workspace in
   five minutes. 0007's status line says so.
-- A removed member keeps reading transcripts for up to 5 minutes until signals exist. With
-  signals, for seconds after, or for up to 5 minutes while the consumer is disconnected.
-- The API process runs a sweeping task, and with step 2 a RabbitMQ connection, each owned
-  by the API's process around its server.
+- A removed member keeps reading transcripts for seconds after the signal, or for up to 5
+  minutes while the consumer is disconnected, and up to 15 minutes when a signal is lost
+  otherwise, such as a relay of the monolith that stopped (monolith 0044).
+- The consumer's metrics count the signals handled by type, the messages not parsed, the
+  connections made, and the cache's emptyings.
+- The API process runs a sweeping task and a RabbitMQ connection, each owned by the
+  application's lifespan. The API needs RabbitMQ's address and the exchange's name to
+  start; a broker that is down does not stop it, it serves with answers kept 5 minutes.
 - Reads that share one call send the monolith the `request_id` of the read that started it;
   the others' ids do not reach the monolith's logs.
 - Tests cover: a hit and a miss; two concurrent misses making one call; a refusal kept 30

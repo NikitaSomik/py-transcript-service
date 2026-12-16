@@ -52,6 +52,7 @@ def openapi_document() -> str:
                 access_tokens=AccessTokenVerifier(monoliths_signing_key().public_key()),
             ),
         ],
+        running_beside=[],
     )
     document = json.dumps(app.openapi(), indent=2, ensure_ascii=False) + "\n"
     asyncio.run(never_used.aclose())

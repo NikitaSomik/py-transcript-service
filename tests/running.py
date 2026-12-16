@@ -12,7 +12,9 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from prometheus_client import CollectorRegistry
 
 from tests.fakes import FakeClock
+from tests.signals import FakeRandom, FakeSignalQueue, FakeWait
 from transcript.accesscache.cache import AccessCache, ticks_every
+from transcript.accesssignals.consumer import AccessSignals
 from transcript.accesstoken.verifier import AccessTokenVerifier
 from transcript.domain.read_transcript import ReadTranscript
 from transcript.domain.take_recording import TakeRecording
@@ -72,8 +74,9 @@ def access_token_of(
 
 
 class Transcript:
-    """The real app with its real dependencies, reached through an HTTP client; Meet's token
-    and Transcript's service token are made for each app."""
+    """The real app with its real dependencies, reached through an HTTP client, and the
+    monolith's signals delivered by a fake broker; Meet's token and Transcript's service
+    token are made for each app. The app is running once it reads its first connection."""
 
     def __init__(
         self, *, database_url: str, s3_url: str, monolith_url: str = UNREACHABLE_MONOLITH
@@ -83,6 +86,7 @@ class Transcript:
         self.monolith_url = monolith_url
         self.recordings_token = secrets.token_urlsafe(32)
         self.service_token = secrets.token_urlsafe(32)
+        self.signal_queue = FakeSignalQueue()
 
     async def __aenter__(self) -> httpx.AsyncClient:
         self._pool = new_pool(self.database_url)
@@ -101,8 +105,13 @@ class Transcript:
             monotonic_clock=time.monotonic,
             registry=registry,
         )
-        self._running = AsyncExitStack()
-        await self._running.enter_async_context(access.running(ticks_every(SWEEP_EVERY_SECONDS)))
+        signals = AccessSignals(
+            self.signal_queue,
+            access=access,
+            random=FakeRandom(),
+            wait=FakeWait(),
+            registry=registry,
+        )
         app = create_app(
             dependencies=[PostgreSQL(self._pool), S3Endpoint(self.s3_url, self._s3_client)],
             registry=registry,
@@ -124,7 +133,11 @@ class Transcript:
                     access_tokens=AccessTokenVerifier(monoliths_signing_key().public_key()),
                 ),
             ],
+            running_beside=[access.running(ticks_every(SWEEP_EVERY_SECONDS)), signals.running()],
         )
+        self._running = AsyncExitStack()
+        await self._running.enter_async_context(app.router.lifespan_context(app))
+        await self.signal_queue.until_reading()
         # An error the app has no answer for reaches the client as uvicorn would send it.
         self._client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),

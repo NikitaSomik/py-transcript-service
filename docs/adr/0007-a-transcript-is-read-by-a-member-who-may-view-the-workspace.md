@@ -58,7 +58,7 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
 ## Consequences
 
 - Reading a transcript costs one call to the monolith, like reading a meeting in Meet.
-  *Superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md): an answer with permissions makes one call per member and workspace in five minutes, a refusal one in thirty seconds, and a failed call is not kept. Since ticket 037 (2026-12-05), one call per access token and workspace, never kept past the token's expiry.*
+  *Superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md): an answer with permissions makes one call per member and workspace in five minutes, a refusal one in thirty seconds, and a failed call is not kept. Since ticket 037 (2026-12-05), one call per access token and workspace, never kept past the token's expiry. Since ticket 039 (2026-12-16), an answer with `view` is kept 15 minutes while the monolith's signals are followed, and one without `view` 30 seconds.*
 - The transcript's workspace is found before the monolith is asked, since it names whom
   to ask: while the monolith is down, a meeting with a transcript answers `503` unless an
   answer for its reader is still kept, and one without answers `404`, and the two take

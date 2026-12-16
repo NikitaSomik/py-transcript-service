@@ -10,13 +10,14 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 
 import httpx
+import jwt
 import psycopg
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from tests.fakes import FakeAudioStore, FakeClock, FakeSpeechRecognizer, Speech
-from tests.monolith import FakeMonolith
+from tests.monolith import FakeMonolith, SignalType, signal_body_of
 from tests.running import (
     Transcript,
     WorkerPorts,
@@ -307,6 +308,10 @@ def _another_key() -> rsa.RSAPrivateKey:
         ),
         pytest.param(
             lambda: with_token(access_token_of("7", without_claims=("sub",))), id="no user"
+        ),
+        pytest.param(
+            lambda: with_token(access_token_of("7", without_claims=("jti",))),
+            id="no token id, which a logout names",
         ),
         pytest.param(lambda: with_token(access_token_of(7)), id="a user id as a number"),
         pytest.param(lambda: signed_in_as("abc"), id="a user id not a number"),
@@ -759,3 +764,52 @@ async def test_a_token_the_monolith_refuses_is_answered_404_for_a_meeting_withou
 
     assert response.status_code == HTTPStatus.NOT_FOUND
     assert monolith.asked == []
+
+
+async def test_a_member_whose_membership_ended_is_asked_for_again_and_refused(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    monolith.answers_permissions("view")
+    token = access_token_of(str(USER))
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        read = await client.get(path_of(meeting_id), headers=with_token(token))
+        monolith.answers_permissions()
+        kept = await client.get(path_of(meeting_id), headers=with_token(token))
+        await transcript.signal_queue.deliver(
+            str(SignalType.MEMBERSHIP_ENDED),
+            signal_body_of(
+                SignalType.MEMBERSHIP_ENDED, {"workspace_id": str(WORKSPACE_ID), "user_id": USER}
+            ),
+        )
+        refused = await client.get(path_of(meeting_id), headers=with_token(token))
+
+    assert [read.status_code, kept.status_code] == [HTTPStatus.OK, HTTPStatus.OK]
+    assert refused.status_code == HTTPStatus.NOT_FOUND
+    assert len(monolith.asked) == 2
+    assert not transcript.signal_queue.open
+
+
+async def test_a_token_logged_out_is_asked_for_again_and_answered_401(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    monolith.answers_permissions("view")
+    token = access_token_of(str(USER))
+    jti = jwt.decode(token, options={"verify_signature": False})["jti"]
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        read = await client.get(path_of(meeting_id), headers=with_token(token))
+        monolith.refuses_the_members_token()
+        await transcript.signal_queue.deliver(
+            str(SignalType.LOGGED_OUT), signal_body_of(SignalType.LOGGED_OUT, {"jti": jti})
+        )
+        refused = await client.get(path_of(meeting_id), headers=with_token(token))
+
+    assert read.status_code == HTTPStatus.OK
+    assert refused.status_code == HTTPStatus.UNAUTHORIZED
+    assert_refused(refused, UNAUTHORIZED)
+    assert len(monolith.asked) == 2

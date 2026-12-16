@@ -28,6 +28,8 @@ API_ENVIRONMENT = {
     ).decode(),
     "MONOLITH_URL": "http://nginx",
     "TRANSCRIPT_SERVICE_TOKEN": "s3cret-shared-with-the-monolith",
+    "RABBITMQ_URL": "amqp://transcript:s3cret@rabbitmq:5672/%2F",
+    "ACCESS_SIGNALS_EXCHANGE": "access_signals",
 }
 A_PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----\ns3cret\n-----END PRIVATE KEY-----\n"
 AN_EC_PUBLIC_KEY = (
@@ -47,7 +49,22 @@ def test_the_api_reads_every_variable_it_needs() -> None:
         access_token_public_key=MONOLITHS_PUBLIC_KEY,
         monolith_url="http://nginx",
         transcript_service_token=API_ENVIRONMENT["TRANSCRIPT_SERVICE_TOKEN"],
+        rabbitmq_url="amqp://transcript:s3cret@rabbitmq:5672/%2F",
+        access_signals_exchange="access_signals",
     )
+
+
+def test_the_api_takes_rabbitmq_over_tls_and_an_exchange_named_with_dots_and_colons() -> None:
+    config = api_config(
+        {
+            **API_ENVIRONMENT,
+            "RABBITMQ_URL": "amqps://transcript:s3cret@rabbitmq.internal",
+            "ACCESS_SIGNALS_EXCHANGE": "platform.access:signals-2",
+        }
+    )
+
+    assert config.rabbitmq_url == "amqps://transcript:s3cret@rabbitmq.internal"
+    assert config.access_signals_exchange == "platform.access:signals-2"
 
 
 def test_the_api_configuration_does_not_show_its_secrets() -> None:
@@ -79,7 +96,7 @@ def test_the_api_names_every_missing_variable_at_once() -> None:
     assert str(refused.value) == (
         "missing required environment variables:"
         " LISTEN_ADDR, DATABASE_URL, S3_URL, RECORDINGS_TOKEN, ACCESS_TOKEN_PUBLIC_KEY,"
-        " MONOLITH_URL, TRANSCRIPT_SERVICE_TOKEN"
+        " MONOLITH_URL, TRANSCRIPT_SERVICE_TOKEN, RABBITMQ_URL, ACCESS_SIGNALS_EXCHANGE"
     )
 
 
@@ -113,6 +130,17 @@ def test_the_api_names_every_missing_variable_at_once() -> None:
         pytest.param("MONOLITH_URL", "http://", id="monolith without a host"),
         pytest.param("MONOLITH_URL", "http://transcript:s3cret@nginx", id="monolith credentials"),
         pytest.param("MONOLITH_URL", "nginx:80", id="monolith without a scheme"),
+        pytest.param("RABBITMQ_URL", "http://transcript:s3cret@rabbitmq", id="rabbitmq not amqp"),
+        pytest.param("RABBITMQ_URL", "amqp://transcript:s3cret@", id="rabbitmq without a host"),
+        pytest.param(
+            "RABBITMQ_URL", "amqp://transcript:s3cret@rabbitmq:0", id="rabbitmq port zero"
+        ),
+        pytest.param(
+            "RABBITMQ_URL", "amqp://transcript:s3cret@rabbitmq:amqp", id="rabbitmq port a word"
+        ),
+        pytest.param("ACCESS_SIGNALS_EXCHANGE", "access signals", id="an exchange with a space"),
+        pytest.param("ACCESS_SIGNALS_EXCHANGE", "amq.fanout", id="an exchange of rabbitmq's own"),
+        pytest.param("ACCESS_SIGNALS_EXCHANGE", "x" * 256, id="an exchange name too long"),
     ],
 )
 def test_a_malformed_variable_is_named_and_its_value_is_not_shown(name: str, value: str) -> None:

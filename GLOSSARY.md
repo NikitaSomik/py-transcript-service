@@ -14,9 +14,9 @@ and are not redefined here.
 
 **Access**:
 The monolith's answer about one member in one workspace, asked with the member's access
-token: their permissions there. Transcript keeps it in memory per token for up to 5
-minutes, never past the token's expiry; once signals are built, it also forgets it on the
-monolith's signal.
+token: their permissions there. Transcript keeps it in memory per token, never past the
+token's expiry: for up to 15 minutes while it follows the monolith's signals, 5 minutes
+while it does not, 30 seconds without `view`; it forgets it on the monolith's signal.
 _Avoid_: authorisation, rights, session
 
 **Signal (to forget)**:

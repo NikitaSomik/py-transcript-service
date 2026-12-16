@@ -1,7 +1,8 @@
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from http import HTTPStatus
 
 from fastapi import APIRouter, FastAPI, Response
@@ -23,8 +24,19 @@ def create_app(
     registry: CollectorRegistry,
     ready_within: float,
     routers: Sequence[APIRouter],
+    running_beside: Sequence[AbstractAsyncContextManager[None]],
 ) -> FastAPI:
-    app = FastAPI(title="Transcript", docs_url=None, redoc_url=None)
+    """The API, which runs the work given in `running_beside` while it serves: each is
+    entered in order when it starts, and left in reverse when it stops."""
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        async with AsyncExitStack() as running:
+            for work in running_beside:
+                await running.enter_async_context(work)
+            yield
+
+    app = FastAPI(title="Transcript", docs_url=None, redoc_url=None, lifespan=lifespan)
     requests = Counter(
         "transcript_http_requests",
         "HTTP requests answered, by route and status",
