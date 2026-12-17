@@ -1,7 +1,7 @@
 # 0003. A transcript belongs to its meeting, and each phrase to the participant who said it
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
+- Date: 2026-11-26
 - Implemented in: #PR
 
 ## Context
