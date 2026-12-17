@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 MONOLITH=${MONOLITH:-http://localhost}
 TRANSCRIPT=${TRANSCRIPT:-http://localhost:${TRANSCRIPT_HOST_PORT:-8082}}
-RECORDINGS_TOKEN=$(grep '^RECORDINGS_TOKEN=' .env.local | cut -d= -f2-)
+RECORDINGS_TOKEN=$(docker compose exec -T api printenv RECORDINGS_TOKEN)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 

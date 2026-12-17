@@ -9,6 +9,10 @@
 # running, from ../php-workspace-service. Idempotent: run it again at any time.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+if [ "${CLAUDE_CODE_REMOTE:-}" != true ]; then
+  echo "Only for a Claude Code cloud session: it rewrites .env.local and Docker's settings. Locally, start it as SKILL.md says." >&2
+  exit 1
+fi
 MONOLITH=../php-workspace-service
 CA_DIR=/root/.ccr
 PROXY=${HTTPS_PROXY:-${https_proxy:-}}
@@ -60,4 +64,4 @@ recordings_token=$(grep '^RECORDINGS_TOKEN=' .env.local)
 } > "$WORK/env"
 cp "$WORK/env" .env.local
 docker compose up -d --wait --no-build --force-recreate api worker
-docker network connect workspace-network py-transcript-service-api-1
+docker network connect workspace-network "$(docker compose ps -q api)"
