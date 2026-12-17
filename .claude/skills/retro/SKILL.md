@@ -35,7 +35,7 @@ the first time. It proposes; nothing is changed until Nikita picks.
 For each loss, in this order of preference:
 
 1. A deterministic check: a test, a rule in ruff or mypy, a hook, a CI step.
-2. An item in the `project-review` checklist, for a judgement call.
+2. An item in `REVIEW.md`, the review checklist, for a judgement call.
 3. A step in a skill, for a procedure.
 4. A line in `CLAUDE.md`, only for what no check can see and every task needs: each line
    is read on every request.
