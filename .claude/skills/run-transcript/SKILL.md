@@ -1,0 +1,86 @@
+---
+name: run-transcript
+description: Start Transcript beside the monolith and drive it over HTTP - a recording handed over as Meet does, the transcript read by a member and refused to a stranger - locally or in a Claude Code cloud session. Use to see a change working in the running service, for /run and /verify.
+---
+
+# Run Transcript
+
+Transcript answers on `http://localhost:8082` (the API) and `127.0.0.1:9100` (the
+worker's metrics). Reading a transcript needs the monolith's access token and its internal
+endpoint, and the API follows the monolith's RabbitMQ. So Transcript runs beside the
+monolith, from [php-workspace-service](https://github.com/NikitaSomik/php-workspace-service)
+checked out in `../php-workspace-service`, with the API on the monolith's network. Meet is
+not needed: the smoke script hands a recording over as Meet would.
+
+## Start
+
+The monolith first, as its run skill says
+(`../php-workspace-service/.claude/skills/run-workspace/SKILL.md`), with
+`TRANSCRIPT_SERVICE_TOKEN` in its `.env.local`.
+
+Locally, write `.env.local` as the README's "Running it" says, then:
+
+```sh
+make up
+docker network connect workspace-network py-transcript-service-api-1
+```
+
+The second line puts the API on the monolith's network, where `nginx` and `rabbitmq`
+resolve; this repository has no compose file for it yet. Run it again after each
+`make up` that recreates the API.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) the image cannot be built as it is: Docker
+is not started, Docker Hub limits the session's address, GitHub's container registry is
+out of reach, and the build reaches the network only through the session's proxy. Run
+instead, from the repository root:
+
+```sh
+.claude/skills/run-transcript/cloud-up.sh
+```
+
+It starts Docker with `mirror.gcr.io` as its registry mirror, makes uv's image from the uv
+on the host, builds Transcript's image from its own Dockerfile with the proxy and its
+certificate added in front, writes `.env.local` from the monolith's, starts the API and the
+worker and connects the API to the monolith's network. It stops with a message when the
+monolith is not running.
+
+Ready means `curl -i http://localhost:8082/health` answers `200` and `docker compose ps`
+shows `api` and `worker` up, not restarting. A restarting one names its missing variables
+in `docker compose logs`.
+
+## Drive it
+
+```sh
+.claude/skills/run-transcript/smoke.sh
+```
+
+It logs in two users of the monolith, `smoke-member@example.com` and
+`smoke-stranger@example.com`, registering them on the first run, and creates a workspace.
+Then it hands over a recording of a new meeting with `RECORDINGS_TOKEN` from `.env.local`,
+after a wrong token is refused with `401`, reads the transcript as the member, and checks
+that the stranger gets `404`. The recording has no tracks, only a lost participant, so its
+transcript is `failed` at once and the worker downloads no model. Each step prints its
+status; the script exits `1` at the first unexpected one, with the body.
+
+For the change at hand, add the requests that reach it, in the same way: a member's cookie
+jar from the monolith's login on `http://localhost`, sent to `http://localhost:8082` (the
+cookie is for `localhost`, so `127.0.0.1` gets `401`). A recording with tracks needs their
+audio in RustFS's `recordings` bucket and the Whisper model, which the worker downloads
+from Hugging Face on its first job.
+
+## Stop
+
+```sh
+make down
+```
+
+Never `docker compose down -v`: it deletes the database and the recordings.
+
+## When it fails
+
+- `503` on a read: the API is not on `workspace-network`, or its
+  `TRANSCRIPT_SERVICE_TOKEN` differs from the monolith's.
+- `401` on a read with a valid login: the request went to `127.0.0.1`, or
+  `ACCESS_TOKEN_PUBLIC_KEY` is not the monolith's current `config/jwt/public.pem`.
+- `429` on registration: the monolith's limit of ten an hour; its run skill says how to
+  clear it.
