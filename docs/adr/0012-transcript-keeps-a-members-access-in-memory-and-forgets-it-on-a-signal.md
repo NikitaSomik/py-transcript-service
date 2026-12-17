@@ -1,7 +1,7 @@
 # 0012. Transcript keeps a member's access in memory for minutes, and forgets it on the monolith's signal
 
 - Status: accepted — supersedes in part [0007](0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md)
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
+- Date: 2026-12-01
 - Implemented in: #6 (step 1), #12 (keys), #22 (signals)
 
 ## Context

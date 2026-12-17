@@ -1,7 +1,7 @@
 # 0005. A transcription is a job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
+- Date: 2026-11-26
 - Implemented in: #PR
 
 ## Context
