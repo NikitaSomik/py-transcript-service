@@ -1,10 +1,13 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Protocol, override
+from typing import NewType, Protocol, override
 from uuid import UUID
 
 from transcript.domain.recording import UserId
+
+TokenId = NewType("TokenId", str)
+"""An access token's id, its `jti` claim, by which a logout names it."""
 
 
 class Permission(StrEnum):
@@ -25,9 +28,11 @@ class MemberAccess:
 @dataclass(frozen=True, kw_only=True)
 class AccessToken:
     """A member's access token that Transcript has verified: the token as the browser sent
-    it, which the monolith is asked with, the user it names and when it expires."""
+    it, which the monolith is asked with, its id, which a logout names, the user it names
+    and when it expires."""
 
     raw: str = field(repr=False)
+    jti: TokenId = field(repr=False)
     user_id: UserId
     expires_at: datetime
 

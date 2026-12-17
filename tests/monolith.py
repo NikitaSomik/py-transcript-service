@@ -208,3 +208,28 @@ class FakeMonolith:
         self._server.shutdown()
         self._server.server_close()
         self._thread.join()
+
+
+class SignalType(StrEnum):
+    """A signal of the monolith to forget a member's access, by its type name, of which it
+    keeps a sample and a schema (monolith 0046)."""
+
+    MEMBERSHIP_ENDED = "workspace.membership_ended"
+    MEMBER_PERMISSIONS_CHANGED = "workspace.member_permissions_changed"
+    LOGGED_OUT = "auth.logged_out"
+
+
+def signal_sample_of(signal: SignalType) -> dict[str, Json]:
+    sample: dict[str, Json] = json.loads((MESSAGES / f"{signal}.sample.json").read_bytes())
+    return sample
+
+
+def signal_schema_of(signal: SignalType) -> dict[str, Json]:
+    schema: dict[str, Json] = json.loads((MESSAGES / f"{signal}.schema.json").read_bytes())
+    return schema
+
+
+def signal_body_of(signal: SignalType, values: dict[str, Json] | None = None) -> bytes:
+    """The body of the monolith's sample of the signal, with the values of fields it holds
+    replaced, each by one of its type."""
+    return json.dumps(_replaced(signal_sample_of(signal), values or {}, at=())).encode()

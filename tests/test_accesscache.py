@@ -16,6 +16,7 @@ from transcript.domain.access import (
     AccessTokenRefusedError,
     AccessUnknownError,
     MemberAccess,
+    TokenId,
 )
 from transcript.domain.recording import UserId
 
@@ -36,8 +37,10 @@ def token_of(
     """A token of the user as the monolith issues one at ten o'clock: good for fifteen
     minutes, longer than any answer is kept, unless it is said to expire sooner. No two are
     alike, as two devices of the user hold two."""
+    jti = TokenId(secrets.token_hex(16))
     return AccessToken(
-        raw=f"the access token {secrets.token_hex(8)} of user {user_id}",
+        raw=f"the access token {jti} of user {user_id}",
+        jti=jti,
         user_id=user_id,
         expires_at=expires_at,
     )
@@ -193,7 +196,7 @@ def stand() -> Stand:
         pytest.param(5 * 60, 2, id="after 5 minutes"),
     ],
 )
-async def test_a_members_access_is_kept_5_minutes(
+async def test_a_members_access_is_kept_5_minutes_before_signals_are_followed(
     stand: Stand, seconds_later: int, calls: int
 ) -> None:
     workspace_id = a_workspace_id()
@@ -207,17 +210,51 @@ async def test_a_members_access_is_kept_5_minutes(
     assert stand.monolith.times_asked_for(workspace_id, OWNERS_TOKEN) == calls
 
 
-async def test_a_member_without_view_is_kept_as_long_as_any_member(stand: Stand) -> None:
+@pytest.mark.parametrize(
+    ("seconds_later", "calls"),
+    [
+        pytest.param(15 * 60 - 1, 1, id="within 15 minutes"),
+        pytest.param(15 * 60, 2, id="after 15 minutes"),
+    ],
+)
+async def test_a_members_access_is_kept_15_minutes_while_signals_are_followed(
+    stand: Stand, seconds_later: int, calls: int
+) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+    long_lived = token_of(OWNER, expires_at=TEN_O_CLOCK + timedelta(hours=1))
+    stand.cache.empty_and_follow_signals()
+
+    await stand.cache.of_member(workspace_id, long_lived)
+    stand.clock.passes(seconds_later)
+    await stand.cache.of_member(workspace_id, long_lived)
+
+    assert stand.monolith.times_asked_for(workspace_id, long_lived) == calls
+
+
+@pytest.mark.parametrize("follows_signals", [False, True], ids=["without signals", "with signals"])
+@pytest.mark.parametrize(
+    ("seconds_later", "calls"),
+    [
+        pytest.param(29, 1, id="within 30 seconds"),
+        pytest.param(30, 2, id="after 30 seconds"),
+    ],
+)
+async def test_a_member_without_view_is_kept_30_seconds_as_a_refusal(
+    stand: Stand, *, follows_signals: bool, seconds_later: int, calls: int
+) -> None:
+    if follows_signals:
+        stand.cache.empty_and_follow_signals()
     workspace_id = a_workspace_id()
     stand.monolith.member_has(
         workspace_id, VIEWER, MemberAccess(permissions=frozenset({"host_meetings"}))
     )
 
     await stand.cache.of_member(workspace_id, VIEWERS_TOKEN)
-    stand.clock.passes(5 * 60 - 1)
+    stand.clock.passes(seconds_later)
     await stand.cache.of_member(workspace_id, VIEWERS_TOKEN)
 
-    assert stand.monolith.times_asked_for(workspace_id, VIEWERS_TOKEN) == 1
+    assert stand.monolith.times_asked_for(workspace_id, VIEWERS_TOKEN) == calls
 
 
 @pytest.mark.parametrize(
@@ -546,6 +583,229 @@ async def test_the_end_of_running_stops_the_sweep_and_the_calls_and_waits_for_th
         await ticks.until_awaited()
 
     assert not ticks.awaited
+    assert stand.monolith.cancelled_calls == 1
+    with pytest.raises(asyncio.CancelledError):
+        await reader
+
+
+async def test_forgetting_a_member_forgets_every_token_of_theirs_in_that_workspace_only(
+    stand: Stand,
+) -> None:
+    workspace_id = a_workspace_id()
+    other_workspace_id = a_workspace_id()
+    second_device = token_of(OWNER)
+    for workspace in (workspace_id, other_workspace_id):
+        stand.monolith.member_has(workspace, OWNER, OWNERS_ACCESS)
+        stand.monolith.member_has(workspace, VIEWER, OWNERS_ACCESS)
+        for token in (OWNERS_TOKEN, second_device, VIEWERS_TOKEN):
+            await stand.cache.of_member(workspace, token)
+
+    stand.cache.forget_member(workspace_id, OWNER)
+    for workspace in (workspace_id, other_workspace_id):
+        for token in (OWNERS_TOKEN, second_device, VIEWERS_TOKEN):
+            await stand.cache.of_member(workspace, token)
+
+    assert stand.monolith.times_asked_for(workspace_id, OWNERS_TOKEN) == 2
+    assert stand.monolith.times_asked_for(workspace_id, second_device) == 2
+    assert stand.monolith.times_asked_for(workspace_id, VIEWERS_TOKEN) == 1
+    assert stand.monolith.times_asked_for(other_workspace_id, OWNERS_TOKEN) == 1
+
+
+async def test_forgetting_a_token_forgets_it_in_every_workspace_and_no_other_token(
+    stand: Stand,
+) -> None:
+    workspaces = [a_workspace_id(), a_workspace_id()]
+    second_device = token_of(OWNER)
+    for workspace in workspaces:
+        stand.monolith.member_has(workspace, OWNER, OWNERS_ACCESS)
+        for token in (OWNERS_TOKEN, second_device):
+            await stand.cache.of_member(workspace, token)
+
+    stand.cache.forget_token(OWNERS_TOKEN.jti)
+    for workspace in workspaces:
+        for token in (OWNERS_TOKEN, second_device):
+            await stand.cache.of_member(workspace, token)
+
+    for workspace in workspaces:
+        assert stand.monolith.times_asked_for(workspace, OWNERS_TOKEN) == 2
+        assert stand.monolith.times_asked_for(workspace, second_device) == 1
+
+
+@pytest.mark.parametrize(
+    "forgets",
+    [
+        pytest.param(
+            lambda cache, workspace_id: [cache.forget_member(workspace_id, OWNER)] * 2,
+            id="the same member twice",
+        ),
+        pytest.param(
+            lambda cache, workspace_id: [
+                cache.forget_token(OWNERS_TOKEN.jti),
+                cache.forget_member(workspace_id, OWNER),
+            ],
+            id="a logout, then the membership's end",
+        ),
+        pytest.param(
+            lambda cache, workspace_id: [
+                cache.forget_member(workspace_id, OWNER),
+                cache.forget_token(OWNERS_TOKEN.jti),
+            ],
+            id="the membership's end, then a logout",
+        ),
+    ],
+)
+async def test_forgetting_again_or_in_another_order_leaves_what_one_forget_leaves(
+    stand: Stand, forgets: Callable[[AccessCache, UUID], object]
+) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+    await stand.cache.of_member(workspace_id, OWNERS_TOKEN)
+    await stand.cache.of_member(workspace_id, VIEWERS_TOKEN)
+
+    forgets(stand.cache, workspace_id)
+
+    assert stand.cache.count_kept() == 1
+    await stand.cache.of_member(workspace_id, VIEWERS_TOKEN)
+    assert stand.monolith.times_asked_for(workspace_id, VIEWERS_TOKEN) == 1
+
+
+@pytest.mark.parametrize(
+    "forget",
+    [
+        pytest.param(
+            lambda cache, workspace_id: cache.forget_member(workspace_id, OWNER), id="the member"
+        ),
+        pytest.param(lambda cache, _: cache.forget_token(OWNERS_TOKEN.jti), id="the token"),
+        pytest.param(lambda cache, _: cache.empty_and_follow_signals(), id="everything"),
+    ],
+)
+async def test_an_answer_asked_before_a_forget_reaches_the_waiting_reads_and_is_not_kept(
+    stand: Stand, forget: Callable[[AccessCache, UUID], None]
+) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+    released = stand.monolith.holds_calls()
+    waiting = asyncio.create_task(stand.cache.of_member(workspace_id, OWNERS_TOKEN))
+    await stand.monolith.until_asked(times=1)
+
+    forget(stand.cache, workspace_id)
+    after_the_forget = asyncio.create_task(stand.cache.of_member(workspace_id, OWNERS_TOKEN))
+    await stand.monolith.until_asked(times=2)
+    released.set()
+
+    assert await waiting == OWNERS_ACCESS
+    assert await after_the_forget == OWNERS_ACCESS
+    assert stand.monolith.times_asked_for(workspace_id, OWNERS_TOKEN) == 2
+    await stand.cache.of_member(workspace_id, OWNERS_TOKEN)
+    assert stand.monolith.times_asked_for(workspace_id, OWNERS_TOKEN) == 2
+
+
+async def test_an_answer_asked_before_a_forget_of_someone_else_is_kept(stand: Stand) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+    released = stand.monolith.holds_calls()
+    waiting = asyncio.create_task(stand.cache.of_member(workspace_id, OWNERS_TOKEN))
+    await stand.monolith.until_asked(times=1)
+
+    stand.cache.forget_member(workspace_id, VIEWER)
+    stand.cache.forget_token(VIEWERS_TOKEN.jti)
+    released.set()
+    await waiting
+    await stand.cache.of_member(workspace_id, OWNERS_TOKEN)
+
+    assert stand.monolith.times_asked_for(workspace_id, OWNERS_TOKEN) == 1
+
+
+@pytest.mark.parametrize(
+    ("minutes_later", "calls"),
+    [
+        pytest.param(2 + 5 - 1 / 60, 1, id="within 5 minutes of the loss"),
+        pytest.param(2 + 5, 2, id="5 minutes after the loss"),
+    ],
+)
+async def test_losing_signals_cuts_a_kept_answer_to_5_minutes_from_the_loss(
+    stand: Stand, minutes_later: float, calls: int
+) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+    long_lived = token_of(OWNER, expires_at=TEN_O_CLOCK + timedelta(hours=1))
+    stand.cache.empty_and_follow_signals()
+    await stand.cache.of_member(workspace_id, long_lived)
+    stand.clock.passes(2 * 60)
+
+    stand.cache.keep_shorter_without_signals()
+    stand.clock.passes((minutes_later - 2) * 60)
+    await stand.cache.of_member(workspace_id, long_lived)
+
+    assert stand.monolith.times_asked_for(workspace_id, long_lived) == calls
+
+
+async def test_losing_signals_does_not_lengthen_an_answer_that_ends_sooner(stand: Stand) -> None:
+    workspace_id = a_workspace_id()
+    stand.cache.empty_and_follow_signals()
+    await stand.cache.of_member(workspace_id, OWNERS_TOKEN)
+
+    stand.cache.keep_shorter_without_signals()
+    stand.clock.passes(30)
+    await stand.cache.of_member(workspace_id, OWNERS_TOKEN)
+
+    assert stand.monolith.times_asked_for(workspace_id, OWNERS_TOKEN) == 2
+
+
+@pytest.mark.parametrize(
+    ("seconds_later", "calls"),
+    [
+        pytest.param(5 * 60 - 1, 1, id="within 5 minutes"),
+        pytest.param(5 * 60, 2, id="after 5 minutes"),
+    ],
+)
+async def test_an_answer_kept_after_signals_are_lost_lives_5_minutes(
+    stand: Stand, seconds_later: int, calls: int
+) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+    long_lived = token_of(OWNER, expires_at=TEN_O_CLOCK + timedelta(hours=1))
+    stand.cache.empty_and_follow_signals()
+    stand.cache.keep_shorter_without_signals()
+
+    await stand.cache.of_member(workspace_id, long_lived)
+    stand.clock.passes(seconds_later)
+    await stand.cache.of_member(workspace_id, long_lived)
+
+    assert stand.monolith.times_asked_for(workspace_id, long_lived) == calls
+
+
+async def test_following_signals_again_empties_what_is_kept_and_keeps_15_minutes_again(
+    stand: Stand,
+) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.member_has(workspace_id, OWNER, OWNERS_ACCESS)
+    long_lived = token_of(OWNER, expires_at=TEN_O_CLOCK + timedelta(hours=1))
+    stand.cache.empty_and_follow_signals()
+    stand.cache.keep_shorter_without_signals()
+    await stand.cache.of_member(workspace_id, long_lived)
+
+    stand.cache.empty_and_follow_signals()
+
+    assert stand.cache.count_kept() == 0
+    await stand.cache.of_member(workspace_id, long_lived)
+    stand.clock.passes(15 * 60 - 1)
+    await stand.cache.of_member(workspace_id, long_lived)
+    assert stand.monolith.times_asked_for(workspace_id, long_lived) == 2
+    assert stand.counted("emptyings") == 2
+
+
+async def test_the_end_of_running_stops_a_call_whose_answer_a_forget_left_unkept(
+    stand: Stand,
+) -> None:
+    workspace_id = a_workspace_id()
+    stand.monolith.holds_calls()
+
+    async with stand.cache.running(Ticks()):
+        reader = asyncio.create_task(stand.cache.of_member(workspace_id, OWNERS_TOKEN))
+        await stand.monolith.until_asked(times=1)
+        stand.cache.forget_token(OWNERS_TOKEN.jti)
+
     assert stand.monolith.cancelled_calls == 1
     with pytest.raises(asyncio.CancelledError):
         await reader

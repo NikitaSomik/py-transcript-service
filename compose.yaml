@@ -10,6 +10,7 @@ services:
       LISTEN_ADDR: 0.0.0.0:8080
       DATABASE_URL: postgresql://transcript:secret@transcript-db:5432/transcript
       S3_URL: http://rustfs:9000
+      ACCESS_SIGNALS_EXCHANGE: access_signals
     ports:
       - "127.0.0.1:${TRANSCRIPT_HOST_PORT:-8082}:8080"
     depends_on:

@@ -44,4 +44,4 @@ Statuses:
 | [0009](0009-transcript-exposes-prometheus-metrics-and-json-logs.md) | Transcript exposes Prometheus metrics and writes JSON logs, for the observability stack to collect | accepted | 2026-11-26 |
 | [0010](0010-migrations-are-sql-files-applied-by-transcripts-own-command.md) | Migrations are SQL files applied in order by Transcript's own command | accepted | 2026-11-26 |
 | [0011](0011-recordings-are-kept-in-s3-storage-run-by-rustfs-in-development.md) | Recordings are kept in storage reached through the S3 API, run by RustFS in development | accepted | 2026-11-26 |
-| [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) | Transcript keeps a member's access in memory for minutes, and forgets it on the monolith's signal | proposed | |
+| [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) | Transcript keeps a member's access in memory for minutes, and forgets it on the monolith's signal | accepted | |

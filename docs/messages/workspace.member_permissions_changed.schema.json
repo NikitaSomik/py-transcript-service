@@ -1,0 +1,23 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "workspace.member_permissions_changed",
+    "description": "A member's role in a workspace changed: forget every answer kept for this member in this workspace and ask the monolith again. It never carries the permissions (ADR 0044, 0046).",
+    "type": "object",
+    "properties": {
+        "workspace_id": {
+            "description": "The workspace, by its UUID in RFC 4122 form.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "user_id": {
+            "description": "The member, by the monolith's user id.",
+            "type": "integer",
+            "minimum": 1
+        }
+    },
+    "required": [
+        "workspace_id",
+        "user_id"
+    ],
+    "additionalProperties": false
+}

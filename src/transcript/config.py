@@ -13,6 +13,8 @@ HIGHEST_PORT = 65535
 _COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
 _BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
 _MOST_DIGITS = 18
+# AMQP 0-9-1's short string; RabbitMQ keeps names beginning with "amq." for itself.
+_EXCHANGE = re.compile(r"(?!amq\.)[A-Za-z0-9_.:-]{1,255}")
 LONGEST_LEASE = timedelta(days=1)
 
 
@@ -50,6 +52,8 @@ class ApiConfig:
     access_token_public_key: RSAPublicKey
     monolith_url: str
     transcript_service_token: str = field(repr=False)
+    rabbitmq_url: str = field(repr=False)
+    access_signals_exchange: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -76,6 +80,8 @@ def api_config(environ: Mapping[str, str]) -> ApiConfig:
     public_key = env.value("ACCESS_TOKEN_PUBLIC_KEY")
     monolith = env.value("MONOLITH_URL")
     transcript_service_token = env.value("TRANSCRIPT_SERVICE_TOKEN")
+    rabbitmq = env.value("RABBITMQ_URL")
+    exchange = env.value("ACCESS_SIGNALS_EXCHANGE")
     env.refuse_missing()
     return ApiConfig(
         listen=_listen_address("LISTEN_ADDR", listen),
@@ -85,6 +91,8 @@ def api_config(environ: Mapping[str, str]) -> ApiConfig:
         access_token_public_key=_rsa_public_key("ACCESS_TOKEN_PUBLIC_KEY", public_key),
         monolith_url=_http_url("MONOLITH_URL", monolith, such_as="http://nginx"),
         transcript_service_token=transcript_service_token,
+        rabbitmq_url=_amqp_url("RABBITMQ_URL", rabbitmq),
+        access_signals_exchange=_exchange("ACCESS_SIGNALS_EXCHANGE", exchange),
     )
 
 
@@ -206,6 +214,29 @@ def _http_url(name: str, text: str, *, such_as: str) -> str:
         raise MalformedVariableError(name, must_be=must_be)
     if port == 0:
         raise MalformedVariableError(name, must_be=must_be)
+    return text
+
+
+def _amqp_url(name: str, text: str) -> str:
+    must_be = "an amqp or amqps URL with a host, such as amqp://transcript:secret@rabbitmq:5672"
+    try:
+        url = urlsplit(text)
+        host = url.hostname
+        port = url.port
+    except ValueError as malformed:
+        raise MalformedVariableError(name, must_be=must_be) from malformed
+    if url.scheme not in {"amqp", "amqps"} or not host or port == 0:
+        raise MalformedVariableError(name, must_be=must_be)
+    return text
+
+
+def _exchange(name: str, text: str) -> str:
+    if _EXCHANGE.fullmatch(text) is None:
+        raise MalformedVariableError(
+            name,
+            must_be="an exchange name of up to 255 letters, digits, '-', '_', '.' and ':',"
+            " not beginning with amq.",
+        )
     return text
 
 
