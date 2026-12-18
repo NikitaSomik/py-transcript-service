@@ -64,6 +64,9 @@ Python runs on the host through [uv](https://docs.astral.sh/uv/), at the version
   code unless the change of behaviour was agreed.
 - Before a change is shown for a pull request, the `project-review`, `code-review` and
   `security-review` skills have gone through it, and each finding is fixed or answered.
+  They run from this repository's directory (`cd` there first), and `project-review` gets
+  `repo: <its path>`: a cloud session may hold several repositories and start above them,
+  and each review reads the diff of the working directory.
 
 ## Rules the code does not show at a glance
 
