@@ -25,6 +25,10 @@ Docker Hub in September 2026; the last one, of September 2025, is frozen on quay
   one container, ports 9000 and 9001).
 - **`/ready` asks the S3 endpoint over HTTP without credentials**: an S3 server refuses an
   anonymous request, and a refusal is an answer; a server error or no answer is not.
+  *Extended on 2026-12-18, in #29: the request is `GET /`, not `HEAD /`. RustFS 1.0.7
+  answers `HEAD /` with `501`, which read as a server error kept `/ready` at `503`; it
+  refuses `GET /` with `403`, as S3 does. A test asks the RustFS of `make up`, since a fake
+  answers only what it was told.*
 
 ## Alternatives considered
 

@@ -18,6 +18,9 @@ from tests.monolith import FakeMonolith
 from transcript.logs import json_log_handler
 from transcript.postgres.migrate import apply_migrations, packaged_migrations
 
+# The RustFS of `make up`, on the port its compose service publishes.
+RUSTFS = "http://127.0.0.1:9002"
+
 
 @pytest.fixture
 def anyio_backend() -> str:
@@ -82,13 +85,19 @@ def monolith() -> Iterator[FakeMonolith]:
 
 @pytest.fixture
 def s3_answering() -> Iterator[Callable[[HTTPStatus], str]]:
-    """Start a fake S3 endpoint that answers every request with the given status."""
+    """Start a fake S3 endpoint that answers an anonymous `GET /` with the given status and
+    `HEAD /` with `501`, as RustFS 1.0.7 does."""
     servers: list[tuple[ThreadingHTTPServer, threading.Thread]] = []
 
     def start(status: HTTPStatus) -> str:
         class Handler(BaseHTTPRequestHandler):
-            def do_HEAD(self) -> None:
+            def do_GET(self) -> None:
                 self.send_response(status)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_HEAD(self) -> None:
+                self.send_response(HTTPStatus.NOT_IMPLEMENTED)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -107,6 +116,12 @@ def s3_answering() -> Iterator[Callable[[HTTPStatus], str]]:
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@pytest.fixture(scope="session")
+def rustfs_url() -> str:
+    """The RustFS of `make up` and of CI."""
+    return os.environ.get("TEST_S3_URL", RUSTFS)
 
 
 @pytest.fixture
