@@ -1,10 +1,22 @@
 ---
 name: to-spec
-description: Write the spec of a settled design in py-transcript-service - the decisions, the flow across packages and services, the seams to test at - for work that shows one of its signs, so that it outlives the grill session. Use when Nikita types /to-spec, or says yes when another skill offers it; never on its own initiative.
+description: Write the spec of a settled design in py-transcript-service - the decisions, the flow across packages and services, the seams to test at - for work that shows one of its signs, so that it outlives the grill session. Use when Nikita types /to-spec, or says yes when another skill offers it; never on its own initiative. When the work is in another of the platform's repositories, it hands over to that repository's copy.
 argument-hint: "[what to spec, if not the design just settled]"
 ---
 
 # Write the spec
+
+**Which repository.** A cloud session may hold several repositories (the monolith, Meet,
+Transcript), each with a skill of this name, and only one of them loads. So first find the
+repository the work is in: the one the arguments, the ticket or Nikita's request names;
+otherwise the repository of the working directory (`git rev-parse --show-toplevel`);
+otherwise the one directly under the working directory whose branch has changes against
+`origin/main`. When none fits, or more than one, ask Nikita which. When that repository's
+`.claude/skills/to-spec/SKILL.md` is not this file (`${CLAUDE_SKILL_DIR}/SKILL.md`), this is
+another project's copy: read that file and follow it instead, with the same arguments,
+skipping its own "Which repository" paragraph; its `${CLAUDE_SKILL_DIR}` and relative links
+mean that file's folder. Otherwise go on, with every command run in that repository (`cd`
+there first) and every path under it.
 
 What to spec: $ARGUMENTS, or the design settled in this conversation.
 
