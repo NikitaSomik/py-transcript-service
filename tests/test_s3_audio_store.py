@@ -1,5 +1,4 @@
 import asyncio
-import os
 import socket
 import time
 import uuid
@@ -21,8 +20,7 @@ from transcript.s3.audio_store import S3AudioStore, new_s3_client
 
 pytestmark = pytest.mark.anyio
 
-# The RustFS of `make up`, with the access key and the secret its compose service sets.
-RUSTFS = "http://127.0.0.1:9002"
+# The access key and the secret the compose service of RustFS sets.
 RUSTFS_KEYS = ("transcript", "transcript-secret")
 CREDENTIALS = S3Credentials(access_key_id=RUSTFS_KEYS[0], secret_access_key=RUSTFS_KEYS[1])
 REGION = "us-east-1"
@@ -36,17 +34,12 @@ class Bucket:
     client: S3Client
 
 
-@pytest.fixture(scope="session")
-def s3_url() -> str:
-    return os.environ.get("TEST_S3_URL", RUSTFS)
-
-
 @pytest.fixture
-def bucket(s3_url: str) -> Iterator[Bucket]:
+def bucket(rustfs_url: str) -> Iterator[Bucket]:
     name = f"recordings-{uuid.uuid4().hex[:12]}"
     client = boto3.client(
         "s3",
-        endpoint_url=s3_url,
+        endpoint_url=rustfs_url,
         region_name=REGION,
         aws_access_key_id=CREDENTIALS.access_key_id,
         aws_secret_access_key=CREDENTIALS.secret_access_key,
@@ -54,7 +47,7 @@ def bucket(s3_url: str) -> Iterator[Bucket]:
     )
     client.create_bucket(Bucket=name)
     try:
-        yield Bucket(name=name, url=s3_url, client=client)
+        yield Bucket(name=name, url=rustfs_url, client=client)
     finally:
         for listed in client.list_objects_v2(Bucket=name).get("Contents", []):
             client.delete_object(Bucket=name, Key=listed["Key"])

@@ -33,6 +33,15 @@ async def test_ready_answers_200_when_postgresql_and_s3_answer(
     assert response.status_code == HTTPStatus.OK
 
 
+async def test_ready_answers_200_when_the_s3_storage_is_rustfs(
+    database_url: str, rustfs_url: str
+) -> None:
+    async with Transcript(database_url=database_url, s3_url=rustfs_url) as client:
+        response = await client.get("/ready")
+
+    assert response.status_code == HTTPStatus.OK
+
+
 async def test_ready_answers_503_when_postgresql_is_down(closed_port: int, s3_up: str) -> None:
     async with Transcript(database_url=database_at(closed_port), s3_url=s3_up) as client:
         response = await client.get("/ready")
