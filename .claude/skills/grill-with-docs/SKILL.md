@@ -1,10 +1,22 @@
 ---
 name: grill-with-docs
-description: Settle a design for py-transcript-service with Nikita before any code - interview him in rounds until no decision is open, then write each decision worth keeping as an ADR in the project's template. Use when Nikita wants to discuss a design, an architecture, a new endpoint or a rule before it is built, or says "grill me".
+description: Settle a design for py-transcript-service with Nikita before any code - interview him in rounds until no decision is open, then write each decision worth keeping as an ADR in the project's template. Use when Nikita wants to discuss a design, an architecture, a new endpoint or a rule before it is built, or says "grill me". When the work is in another of the platform's repositories, it hands over to that repository's copy.
 argument-hint: "[the plan, design or question to discuss]"
 ---
 
 # Grill with docs
+
+**Which repository.** A cloud session may hold several repositories (the monolith, Meet,
+Transcript), each with a skill of this name, and only one of them loads. So first find the
+repository the work is in: the one the arguments, the ticket or Nikita's request names;
+otherwise the repository of the working directory (`git rev-parse --show-toplevel`);
+otherwise the one directly under the working directory whose branch has changes against
+`origin/main`. When none fits, or more than one, ask Nikita which. When that repository's
+`.claude/skills/grill-with-docs/SKILL.md` is not this file (`${CLAUDE_SKILL_DIR}/SKILL.md`), this is
+another project's copy: read that file and follow it instead, with the same arguments,
+skipping its own "Which repository" paragraph; its `${CLAUDE_SKILL_DIR}` and relative links
+mean that file's folder. Otherwise go on, with every command run in that repository (`cd`
+there first) and every path under it.
 
 Topic: $ARGUMENTS
 
