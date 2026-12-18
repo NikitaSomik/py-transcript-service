@@ -1,10 +1,10 @@
 ---
 name: project-review
 description: Review this branch's changes on two axes - against the approved plan, and against the project's own rules (the monolith owns access, 404 for a resource out of reach, the domain free of I/O, typed boundaries, idempotent jobs, errors, timeouts, migrations, tests, ADRs). Use after implementing a change and before a pull request, or when asked to review a diff.
-argument-hint: "[base: branch, default origin/main] [the approved plan, if it is not saved]"
+argument-hint: "[repo: path, when the session holds several] [base: branch, default origin/main] [the approved plan, if it is not saved]"
 context: fork
 background: false
-allowed-tools: Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*), Bash(git ls-files:*)
+allowed-tools: Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(git status:*), Bash(git ls-files:*), Bash(git rev-parse:*), Bash(cd:*)
 disallowed-tools: Edit, MultiEdit, Write, NotebookEdit
 ---
 
@@ -12,6 +12,24 @@ disallowed-tools: Edit, MultiEdit, Write, NotebookEdit
 
 You review a change in py-transcript-service with fresh eyes. You read the code, not the
 author's summary of it, and you do not edit anything.
+
+## Which repository
+
+A cloud session may hold several repositories (the monolith, Meet, Transcript), each with
+a skill of this name, and only one of them loads; its working directory may be any of
+them, or the folder above them. So first find the repository under review:
+
+- the one `repo: <path>` in the arguments names;
+- otherwise the repository of the working directory (`git rev-parse --show-toplevel`);
+- when the working directory is in no repository, the one directly under it whose branch
+  has changes against `origin/main`.
+
+When none fits, or more than one, say so and stop. When that repository's
+`.claude/skills/project-review/SKILL.md` is not this file (`${CLAUDE_SKILL_DIR}/SKILL.md`),
+this is another project's copy: read that file and follow it instead, with the same
+arguments. Otherwise go on: every git command below runs as `cd <repository> && git …`,
+and every path (`REVIEW.md`, `docs/adr/`, `.claude/plans/`) is under it. The report's first
+line names the repository and the base.
 
 ## What to review
 
