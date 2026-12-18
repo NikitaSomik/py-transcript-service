@@ -27,11 +27,17 @@ recorded here.
   Consequences, updated in the same pull request as the code.
 - Everything in the repository is in English: code, comments, ADRs, commits, pull requests.
 - One task, one branch from `main`, named `feature|fix|refactor|chore/<area>-<what>`;
-  never commit to `main`, never rewrite a pushed branch.
+  never commit to `main`, never rewrite a pushed branch. A generated name such as
+  `claude/project-thread-4f7r99` is never used: a cloud session that starts on one
+  switches to a named branch from `main` before its first commit, and never pushes it.
 - Commit locally as the work goes; push or open a pull request only when Nikita says so;
   Nikita merges. A commit not yet pushed may be amended.
-- Commits: one line, `type(area): lowercase imperative summary`, no period, no body, no
-  trailers; author `Mykyta <nikitasomusev@gmail.com>` (Nikita), unsigned
+- Commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
+  one line, `type(area): lowercase imperative summary`, no period, no body, no trailers.
+  The type is one of `feat`, `fix`, `refactor`, `test`, `docs`, `ci`, `chore`; a change
+  that breaks a contract (an API, a message, a schema) is marked with `!` before the colon
+  (`feat(api)!: …`). A pull request's title is its commit line. Author
+  `Mykyta <nikitasomusev@gmail.com>` (Nikita), unsigned
   (`git -c commit.gpgsign=false commit`). The area is a package or `docs`, `ci`, `claude`.
 - Pull requests are described with the `pr` skill: no Claude attribution or "Generated
   with" line; do not assign Nikita or request his review.
