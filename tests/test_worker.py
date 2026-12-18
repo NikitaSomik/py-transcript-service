@@ -96,6 +96,15 @@ class Stand:
         assert row is not None
         return row
 
+    def finished_at(self, meeting_id: uuid.UUID) -> datetime | None:
+        with psycopg.connect(self.database_url) as connection:
+            row = connection.execute(
+                "SELECT finished_at FROM transcriptions WHERE meeting_id = %s", (meeting_id,)
+            ).fetchone()
+        assert row is not None
+        finished_at: datetime | None = row[0]
+        return finished_at
+
     def next_attempt_due_at(self, meeting_id: uuid.UUID) -> datetime | None:
         with psycopg.connect(self.database_url) as connection:
             row = connection.execute(
@@ -321,6 +330,7 @@ async def test_a_track_that_cannot_be_transcribed_fails_the_transcription_at_onc
 
     assert stand.row(meeting_id)[:2] == ("failed", 1)
     assert stand.phrases(meeting_id) == []
+    assert stand.finished_at(meeting_id) == stand.clock.now()
 
 
 async def test_the_s3_storage_not_answering_queues_the_transcription_again_until_the_third(
@@ -337,9 +347,11 @@ async def test_the_s3_storage_not_answering_queues_the_transcription_again_until
     stand.until_the_next_attempt_is_due(meeting_id)
     await worker.claim_and_run_once()
     assert stand.row(meeting_id)[:2] == ("queued", 2)
+    assert stand.finished_at(meeting_id) is None
     stand.until_the_next_attempt_is_due(meeting_id)
     await worker.claim_and_run_once()
     assert stand.row(meeting_id)[:2] == ("failed", 3)
+    assert stand.finished_at(meeting_id) == stand.clock.now()
     assert not await worker.claim_and_run_once()
 
 

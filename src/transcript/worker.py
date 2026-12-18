@@ -108,7 +108,11 @@ class WorkerMetrics:
         if outcome.audio > timedelta() and outcome.status is TranscriptionStatus.DONE:
             audio_minutes = outcome.audio.total_seconds() / 60
             self._recognition_per_audio_minute.observe(outcome.recognition_seconds / audio_minutes)
-        if outcome.handed_over_at is not None and outcome.finished_at is not None:
+        if (
+            outcome.status is TranscriptionStatus.DONE
+            and outcome.handed_over_at is not None
+            and outcome.finished_at is not None
+        ):
             self._handed_over_to_done.observe(
                 (outcome.finished_at - outcome.handed_over_at).total_seconds()
             )

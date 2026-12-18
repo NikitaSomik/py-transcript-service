@@ -128,8 +128,9 @@ monolith refused, is not kept. A member with `view` gets a JSON:API document:
   "links": {"self": "/api/v1/meetings/0193…/transcript"}}}
 ```
 
-The language, the phrases (each with its user id, start, end and text, in the order they
-started) and `finished_at` come once the transcription is `done`. Times are in UTC, as the
+The language and the phrases (each with its user id, start, end and text, in the order
+they started) come once the transcription is `done`; `finished_at` comes once it is `done`
+or `failed`, and one failed at the hand-over finished then. Times are in UTC, as the
 monolith writes them; a phrase's times keep their milliseconds.
 
 | Status | When |

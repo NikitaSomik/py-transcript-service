@@ -99,6 +99,11 @@ def a_transcript_document(
     status: str,
     lost_user_ids: list[Json],
 ) -> Body:
+    """The document of a transcription that no worker has taken yet: one failed at the
+    hand-over finished then."""
+    finished_at = None
+    if status == "failed":
+        finished_at = created_at
     return {
         "jsonapi": {"version": "1.1"},
         "data": {
@@ -110,7 +115,9 @@ def a_transcript_document(
                 "lost_user_ids": lost_user_ids,
                 "phrases": [],
                 "created_at": in_the_monoliths_format(created_at),
-                "finished_at": None,
+                "finished_at": None
+                if finished_at is None
+                else in_the_monoliths_format(finished_at),
             },
             "relationships": {"meeting": {"data": {"type": "meetings", "id": str(meeting_id)}}},
             "links": {"self": path_of(meeting_id)},
@@ -179,7 +186,7 @@ async def test_a_member_with_view_reads_the_transcript_of_a_meeting_queued_for_t
     assert asked.headers["Member-Access-Token"] == token
 
 
-async def test_a_member_with_view_reads_a_transcription_failed_with_no_phrases(
+async def test_a_member_with_view_reads_a_transcription_failed_at_the_hand_over_finished_then(
     migrated_database: str, s3_up: str, monolith: FakeMonolith
 ) -> None:
     meeting_id = uuid.uuid4()
@@ -585,6 +592,26 @@ async def test_a_done_transcript_without_speech_and_without_a_chosen_language_ha
         None,
         [],
     )
+    assert attributes["finished_at"] == "2026-12-01T10:44:52+00:00"
+
+
+async def test_a_transcript_the_worker_failed_is_read_finished_when_it_failed(
+    migrated_database: str, s3_up: str, monolith: FakeMonolith
+) -> None:
+    meeting_id = uuid.uuid4()
+    monolith.answers_permissions("view")
+    transcript = Transcript(database_url=migrated_database, s3_url=s3_up, monolith_url=monolith.url)
+    async with transcript as client:
+        await handed_over(client, transcript, meeting_id)
+        await transcribed(
+            migrated_database,
+            speech_by_key={key_of(FIRST_TRACK): Speech()},
+            finished_at=datetime(2026, 12, 1, 10, 44, 52, tzinfo=UTC),
+        )
+        response = await client.get(path_of(meeting_id), headers=signed_in_as(USER))
+
+    attributes = attributes_of(response)
+    assert (attributes["status"], attributes["phrases"]) == ("failed", [])
     assert attributes["finished_at"] == "2026-12-01T10:44:52+00:00"
 
 

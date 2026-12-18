@@ -231,7 +231,7 @@ class TranscribeRecording:
             UndecodableAudioError,
             TrackTooLongError,
         ) as unreadable:
-            transcription.fail()
+            transcription.fail(now=self._clock.now())
             level, message = logging.WARNING, "transcription failed: a track cannot be transcribed"
             log["cause"] = str(unreadable)
         except AudioStoreUnavailableError as unavailable:

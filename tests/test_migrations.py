@@ -1,11 +1,20 @@
 import threading
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
 import pytest
 
 from tests.conftest import the_url_of_another_database
-from transcript.postgres.migrate import MalformedMigrationError, apply_migrations
+from transcript.postgres.migrate import (
+    MalformedMigrationError,
+    apply_migrations,
+    packaged_migrations,
+)
+
+FAILED_MEETING = uuid.UUID("0193a5c4-1111-7000-8000-000000000001")
+QUEUED_MEETING = uuid.UUID("0193a5c4-2222-7000-8000-000000000002")
 
 
 def write(directory: Path, name: str, statements: str) -> None:
@@ -161,3 +170,62 @@ def test_the_other_options_of_a_test_database_keep_their_encoding() -> None:
     assert the_url_of_another_database(url, "other") == (
         "postgresql://transcript@127.0.0.1/other?sslrootcert=/certs/my%20ca.pem"
     )
+
+
+def the_packaged_migrations_up_to(directory: Path, last: str) -> Path:
+    for migration in packaged_migrations().iterdir():
+        if migration.name.endswith(".sql") and migration.name <= last:
+            write(directory, migration.name, migration.read_text())
+    return directory
+
+
+def test_a_transcription_failed_before_finished_at_was_kept_is_finished_when_it_was_created(
+    empty_database: str, tmp_path: Path
+) -> None:
+    apply_migrations(
+        empty_database,
+        the_packaged_migrations_up_to(
+            tmp_path, "00003_let_a_transcription_wait_before_its_next_attempt.sql"
+        ),
+    )
+    created_at = datetime(2026, 12, 1, 10, 41, 10, tzinfo=UTC)
+    with psycopg.connect(empty_database) as connection:
+        connection.execute(
+            "INSERT INTO transcriptions (id, meeting_id, workspace_id, status, created_at)"
+            " VALUES (%s, %s, %s, 'failed', %s), (%s, %s, %s, 'queued', %s)",
+            (
+                *(uuid.uuid4(), FAILED_MEETING, uuid.uuid4(), created_at),
+                *(uuid.uuid4(), QUEUED_MEETING, uuid.uuid4(), created_at),
+            ),
+        )
+
+    apply_migrations(empty_database, packaged_migrations())
+
+    with psycopg.connect(empty_database) as connection:
+        rows = connection.execute(
+            "SELECT meeting_id, finished_at FROM transcriptions ORDER BY status"
+        ).fetchall()
+    assert rows == [(FAILED_MEETING, created_at), (QUEUED_MEETING, None)]
+
+
+@pytest.mark.parametrize(
+    ("status", "finished_at"),
+    [
+        pytest.param("failed", None, id="failed without finished_at"),
+        pytest.param(
+            "queued", datetime(2026, 12, 1, 10, 44, 52, tzinfo=UTC), id="queued with finished_at"
+        ),
+    ],
+)
+def test_finished_at_is_kept_only_for_a_final_transcription(
+    migrated_database: str, status: str, finished_at: datetime | None
+) -> None:
+    with (
+        psycopg.connect(migrated_database) as connection,
+        pytest.raises(psycopg.errors.CheckViolation),
+    ):
+        connection.execute(
+            "INSERT INTO transcriptions (id, meeting_id, workspace_id, status, finished_at)"
+            " VALUES (%s, %s, %s, %s, %s)",
+            (uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), status, finished_at),
+        )

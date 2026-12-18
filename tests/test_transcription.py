@@ -79,16 +79,17 @@ def test_two_transcriptions_have_two_ids() -> None:
 def test_a_queued_transcription_fails() -> None:
     transcription = Transcription.of(recording_of(tracks=(A_TRACK,), lost_user_ids=frozenset()))
 
-    transcription.fail()
+    transcription.fail(now=NOW)
 
     assert transcription.status is TranscriptionStatus.FAILED
+    assert transcription.finished_at == NOW
 
 
 def test_a_failed_transcription_does_not_fail_again() -> None:
     transcription = Transcription.of(recording_of(tracks=(), lost_user_ids=frozenset({UserId(7)})))
 
     with pytest.raises(TranscriptionIsFinalError):
-        transcription.fail()
+        transcription.fail(now=NOW)
 
     assert transcription.status is TranscriptionStatus.FAILED
 
@@ -234,6 +235,7 @@ def test_a_failure_of_the_third_attempt_fails_the_transcription() -> None:
     assert MOST_ATTEMPTS == 3
     assert transcription.status is TranscriptionStatus.FAILED
     assert transcription.attempts == 3
+    assert transcription.finished_at == NOW
 
 
 def test_an_attempt_of_a_queued_transcription_does_not_fail() -> None:
@@ -248,6 +250,7 @@ def test_a_lease_that_ran_out_counts_as_a_failed_attempt() -> None:
 
     assert transcription.status is TranscriptionStatus.QUEUED
     assert transcription.attempts == 1
+    assert transcription.finished_at is None
 
 
 def test_a_lease_that_ran_out_on_the_third_attempt_fails_the_transcription() -> None:
@@ -258,6 +261,7 @@ def test_a_lease_that_ran_out_on_the_third_attempt_fails_the_transcription() -> 
     transcription.lease_ran_out(now=claim.lease_expires_at)
 
     assert transcription.status is TranscriptionStatus.FAILED
+    assert transcription.finished_at == claim.lease_expires_at
 
 
 def test_a_lease_that_has_not_run_out_does_not_put_the_transcription_back() -> None:
@@ -287,10 +291,11 @@ def test_a_queued_transcription_is_not_released() -> None:
 def test_a_processing_transcription_fails() -> None:
     transcription = a_claimed_transcription()
 
-    transcription.fail()
+    transcription.fail(now=NOW)
 
     assert transcription.status is TranscriptionStatus.FAILED
     assert transcription.claim is None
+    assert transcription.finished_at == NOW
 
 
 def done_transcription() -> Transcription:
@@ -315,7 +320,7 @@ def failed_transcription() -> Transcription:
         pytest.param(lambda t: t.fail_attempt(now=NOW), id="fail an attempt"),
         pytest.param(lambda t: t.lease_ran_out(now=NOW + LEASE), id="lease ran out"),
         pytest.param(lambda t: t.release(), id="release"),
-        pytest.param(lambda t: t.fail(), id="fail"),
+        pytest.param(lambda t: t.fail(now=NOW), id="fail"),
     ],
 )
 def test_no_transition_leaves_a_final_status(

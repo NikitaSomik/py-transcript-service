@@ -221,8 +221,8 @@ async def hold_the_meeting(
     """Insert a transcription of the meeting in the holder's open transaction, as a first
     hand-over does before its commit."""
     await holder.execute(
-        "INSERT INTO transcriptions (id, meeting_id, workspace_id, language, status)"
-        " VALUES (%s, %s, %s, 'de', 'failed')",
+        "INSERT INTO transcriptions (id, meeting_id, workspace_id, language, status, finished_at)"
+        " VALUES (%s, %s, %s, 'de', 'failed', now())",
         (uuid.uuid4(), meeting_id, uuid.UUID(WORKSPACE_ID)),
     )
 
@@ -307,6 +307,11 @@ async def test_a_recording_whose_every_track_was_lost_is_answered_202_and_failed
     [(_, _, _, status)] = held["transcriptions"]
     assert status == "failed"
     assert (held["tracks"], held["lost_users"]) == ([], [(7,), (8,)])
+    with psycopg.connect(migrated_database) as connection:
+        row = connection.execute("SELECT created_at, finished_at FROM transcriptions").fetchone()
+    assert row is not None
+    created_at, finished_at = row
+    assert finished_at == created_at
 
 
 async def test_a_user_lost_twice_is_stored_once(migrated_database: str, s3_up: str) -> None:

@@ -125,7 +125,7 @@ class Transcription:
             handed_over_at=None,
         )
         if not recording.tracks:
-            transcription.fail()
+            transcription._progress = replace(QUEUED_UNTRIED, status=TranscriptionStatus.FAILED)
         return transcription
 
     @property
@@ -173,6 +173,8 @@ class Transcription:
 
     @property
     def finished_at(self) -> datetime | None:
+        """When the transcription turned `done` or `failed`; `None` before. One failed at the
+        hand-over finished when it was handed over, which is known once it is stored."""
         return self._finished_at
 
     @property
@@ -221,6 +223,7 @@ class Transcription:
         self._processing_claim()
         if self.attempts >= MOST_ATTEMPTS:
             self._progress = replace(self._progress, status=TranscriptionStatus.FAILED, claim=None)
+            self._finished_at = now
             return
         self._progress = Progress(
             status=TranscriptionStatus.QUEUED,
@@ -245,11 +248,12 @@ class Transcription:
             status=TranscriptionStatus.QUEUED, attempts=self.attempts - 1, claim=None
         )
 
-    def fail(self) -> None:
+    def fail(self, *, now: datetime) -> None:
         self._refuse_final()
         self._progress = replace(
             self._progress, status=TranscriptionStatus.FAILED, claim=None, next_attempt_due_at=None
         )
+        self._finished_at = now
 
     def _refuse_final(self) -> None:
         if self.status in FINAL_STATUSES:

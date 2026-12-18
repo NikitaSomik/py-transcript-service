@@ -28,17 +28,21 @@ class PostgreSQLTranscriptions:
             ):
                 # A second hand-over of the meeting waits here for the first one's commit,
                 # then inserts nothing.
+                # One failed at the hand-over finished then: `now()` is the time of the
+                # transaction, the same as `created_at`.
                 await cursor.execute(
-                    "INSERT INTO transcriptions (id, meeting_id, workspace_id, language, status)"
-                    " VALUES (%s, %s, %s, %s, %s)"
+                    "INSERT INTO transcriptions"
+                    " (id, meeting_id, workspace_id, language, status, finished_at)"
+                    " VALUES (%(id)s, %(meeting_id)s, %(workspace_id)s, %(language)s, %(status)s,"
+                    " CASE WHEN %(status)s = 'failed' THEN now() END)"
                     " ON CONFLICT (meeting_id) DO NOTHING RETURNING id",
-                    (
-                        transcription.id,
-                        recording.meeting_id,
-                        recording.workspace_id,
-                        recording.language,
-                        transcription.status,
-                    ),
+                    {
+                        "id": transcription.id,
+                        "meeting_id": recording.meeting_id,
+                        "workspace_id": recording.workspace_id,
+                        "language": recording.language,
+                        "status": transcription.status,
+                    },
                 )
                 if await cursor.fetchone() is None:
                     return False
