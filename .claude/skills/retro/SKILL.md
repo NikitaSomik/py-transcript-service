@@ -1,11 +1,23 @@
 ---
 name: retro
-description: Look back at a finished task in py-transcript-service and propose changes to the setup around the code - checks, hooks, skills, CLAUDE.md, ADR rules - most serious first. Run when Nikita asks for a retro.
+description: Look back at a finished task in py-transcript-service and propose changes to the setup around the code - checks, hooks, skills, CLAUDE.md, ADR rules - most serious first. Run when Nikita asks for a retro. When the work is in another of the platform's repositories, it hands over to that repository's copy.
 argument-hint: "[the task, pull request or session to look at; default this session]"
 disable-model-invocation: true
 ---
 
 # Retro
+
+**Which repository.** A cloud session may hold several repositories (the monolith, Meet,
+Transcript), each with a skill of this name, and only one of them loads. So first find the
+repository the work is in: the one the arguments, the ticket or Nikita's request names;
+otherwise the repository of the working directory (`git rev-parse --show-toplevel`);
+otherwise the one directly under the working directory whose branch has changes against
+`origin/main`. When none fits, or more than one, ask Nikita which. When that repository's
+`.claude/skills/retro/SKILL.md` is not this file (`${CLAUDE_SKILL_DIR}/SKILL.md`), this is
+another project's copy: read that file and follow it instead, with the same arguments,
+skipping its own "Which repository" paragraph; its `${CLAUDE_SKILL_DIR}` and relative links
+mean that file's folder. Otherwise go on, with every command run in that repository (`cd`
+there first) and every path under it.
 
 Task: $ARGUMENTS, or this session when empty.
 

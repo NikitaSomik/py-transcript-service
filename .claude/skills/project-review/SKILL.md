@@ -27,9 +27,10 @@ them, or the folder above them. So first find the repository under review:
 When none fits, or more than one, say so and stop. When that repository's
 `.claude/skills/project-review/SKILL.md` is not this file (`${CLAUDE_SKILL_DIR}/SKILL.md`),
 this is another project's copy: read that file and follow it instead, with the same
-arguments. Otherwise go on: every git command below runs as `cd <repository> && git …`,
-and every path (`REVIEW.md`, `docs/adr/`, `.claude/plans/`) is under it. The report's first
-line names the repository and the base.
+arguments, skipping its own "Which repository" section; its `${CLAUDE_SKILL_DIR}` and
+relative links mean that file's folder. Otherwise go on: every git command below runs as
+`cd <repository> && git …`, and every path (`REVIEW.md`, `docs/adr/`, `.claude/plans/`) is
+under it. The report's first line names the repository and the base.
 
 ## What to review
 
