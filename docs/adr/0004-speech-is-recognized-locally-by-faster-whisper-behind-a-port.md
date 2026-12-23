@@ -34,12 +34,26 @@ measured here yet.
   configuration has changed. The API does not show it: it is for comparing models and
   finding the transcripts to recognize again.
 - **The language is the one the creator chose when starting the meeting**, for every
-  track; with none chosen, it is detected on each track by itself, as the likeliest of
-  English, German and Ukrainian, since on Ukrainian speech Whisper often finds Russian.
+  track; with none chosen, it is detected on each track by itself, in its first 30
+  seconds of speech, as the likeliest of English, German and Ukrainian, since on Ukrainian
+  speech Whisper often finds Russian. The speech is gathered from as many chunks as it
+  takes, before any is recognized: by one word said early in a silent track, Whisper takes
+  Ukrainian for English. A track without speech has none.
+- **A track is decoded and recognized in chunks of 10 to 10.5 minutes, each cut at a
+  pause.** The cut is in the middle of the longest silence of the 30 seconds after the
+  tenth minute, as faster-whisper's voice activity detector (Silero) hears it, or, in
+  speech without a silence, at its quietest point. So the worker never holds a whole
+  track in memory and, told to stop, stops after the step it is on: decoding, detecting
+  the language, the voice activity filter with the model's first segment, or a segment.
+  Each takes seconds, where the same steps on a whole track of 240 minutes outlast the
+  30 seconds Docker gives a stop. Measured with the `tiny` model on 4 CPU cores, on a
+  track of 240 minutes: whole, the worker was killed for want of memory past 13 GB; in
+  chunks it peaks at 1.1 GB and ends about 4 seconds after a stop at the latest. Chunks
+  of 5 minutes save no memory, since the detector hears over 5 minutes at once, and
+  chunks of 20 take twice as long to their first segment.
 - **A track longer than 240 minutes is refused before it is decoded**, by the length its
-  container states: decoded, it would take a gigabyte of memory, and no meeting lasts that
-  long. A file larger than 240 minutes at 128 kbit/s (about 230 MB) is refused before it is
-  read, by the size the S3 storage states.
+  container states: no meeting lasts that long. A file larger than 240 minutes at 128
+  kbit/s (about 230 MB) is refused before it is read, by the size the S3 storage states.
 - **Silence is skipped** by the model's voice activity filter, so a muted participant's
   track costs little.
 
@@ -51,6 +65,11 @@ measured here yet.
 - **openai-whisper or whisper.cpp.** faster-whisper's own README reports it several times
   faster than the reference implementation at the same accuracy, which the measurement
   will check; whisper.cpp is reached from Python only through third-party bindings.
+- **Chunks that overlap, with the phrases repeated at the border dropped.** No need to find
+  a pause, but more code, and a phrase recognized differently in each of the two chunks is
+  written twice.
+- **A process for each transcription, killed on a stop.** It stops at any point, but every
+  transcription loads the model again.
 - **Choosing the model's size now.** Any size picked before measuring is a guess about
   speed on our hardware and about Ukrainian.
 
@@ -58,6 +77,8 @@ measured here yet.
 
 - The worker needs memory for the model and minutes of CPU per recording; one worker runs
   one transcription at a time ([0005](0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md)).
+- The model does not see the text of the previous chunk, so a sentence cut in speech without
+  a silence may lose or change a word at the cut.
 - Another model or a hosted API is a second adapter of the same port.
 - Revisit when transcripts take longer than readers wait, when Ukrainian errors show in
   use, or when a GPU is available.
