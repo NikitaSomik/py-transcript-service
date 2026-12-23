@@ -164,3 +164,70 @@ async def test_the_audio_is_read_past_a_proxy_named_in_the_environment(
     assert (
         await store_of(bucket.url, bucket.name).read(key, at_most_bytes=ANY_SIZE) == b"OggS audio"
     )
+
+
+async def test_a_cancelled_delete_waits_for_its_thread() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        silent.settimeout(5)
+        store = store_of(f"http://127.0.0.1:{silent.getsockname()[1]}", "recordings")
+        deleting = asyncio.create_task(store.delete("recordings/a.ogg"))
+        connection, _ = await asyncio.to_thread(silent.accept)
+        with connection:
+            cancelled_at = time.perf_counter()
+            deleting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                async with asyncio.timeout(5):
+                    await deleting
+
+    # As for a read: returning sooner means the thread was left deleting.
+    assert time.perf_counter() - cancelled_at >= 0.5
+
+
+async def test_the_audio_under_a_key_is_deleted_and_no_other(bucket: Bucket) -> None:
+    deleted, kept = f"recordings/{uuid.uuid4()}/TR_AMkÖne.ogg", f"recordings/{uuid.uuid4()}/b.ogg"
+    for key in (deleted, kept):
+        await asyncio.to_thread(
+            bucket.client.put_object, Bucket=bucket.name, Key=key, Body=b"OggS audio"
+        )
+
+    await store_of(bucket.url, bucket.name).delete(deleted)
+
+    listed = await asyncio.to_thread(bucket.client.list_objects_v2, Bucket=bucket.name)
+    assert [content["Key"] for content in listed.get("Contents", [])] == [kept]
+
+
+async def test_deleting_a_key_with_no_audio_is_no_error(bucket: Bucket) -> None:
+    await store_of(bucket.url, bucket.name).delete(f"recordings/{uuid.uuid4()}/TR_gone.ogg")
+
+
+async def test_a_delete_an_s3_storage_does_not_answer_is_unavailable(silent_port: int) -> None:
+    with pytest.raises(AudioStoreUnavailableError) as unavailable:
+        await store_of(f"http://127.0.0.1:{silent_port}", "recordings").delete("recordings/a.ogg")
+
+    assert (unavailable.value.operation, unavailable.value.key) == ("delete", "recordings/a.ogg")
+
+
+async def test_a_delete_from_a_bucket_that_is_not_there_is_unavailable(bucket: Bucket) -> None:
+    with pytest.raises(AudioStoreUnavailableError):
+        await store_of(bucket.url, f"{bucket.name}-other").delete("recordings/a.ogg")
+
+
+async def test_a_delete_with_keys_the_s3_storage_refuses_is_unavailable(bucket: Bucket) -> None:
+    wrong = S3Credentials(access_key_id="transcript", secret_access_key=f"{RUSTFS_KEYS[1]}-wrong")
+
+    with pytest.raises(AudioStoreUnavailableError):
+        await store_of(bucket.url, bucket.name, credentials=wrong).delete("recordings/a.ogg")
+
+
+async def test_a_404_that_is_not_the_s3_storages_leaves_the_audio_undeleted() -> None:
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+    async with await asyncio.start_server(answer, "127.0.0.1", 0) as proxy:
+        port = proxy.sockets[0].getsockname()[1]
+
+        with pytest.raises(AudioStoreUnavailableError):
+            await store_of(f"http://127.0.0.1:{port}", "recordings").delete("recordings/a.ogg")

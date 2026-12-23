@@ -47,8 +47,8 @@ def new_s3_client(
 
 
 class S3AudioStore:
-    """The tracks' audio in a bucket of the S3 storage. The client blocks, so each read runs
-    off the event loop."""
+    """The tracks' audio in a bucket of the S3 storage. The client blocks, so each call
+    runs off the event loop."""
 
     def __init__(self, client: "S3Client", *, bucket: str) -> None:
         self._client = client
@@ -61,6 +61,10 @@ class S3AudioStore:
         read for as long as it trickles."""
         return await in_a_thread(partial(self._read, key, at_most_bytes))
 
+    async def delete(self, key: str) -> None:
+        """Cancelled, it waits for the thread's delete to end, as `read` does."""
+        await in_a_thread(partial(self._delete, key))
+
     def _read(self, key: str, at_most_bytes: int) -> bytes:
         started = time.perf_counter()
         try:
@@ -69,9 +73,13 @@ class S3AudioStore:
             code = refused.response.get("Error", {}).get("Code", "")
             if code in _MISSING:
                 raise AudioMissingError(key) from refused
-            raise _unavailable(key, started=started, cause=f"answered {code}") from refused
+            raise _unavailable(
+                operation="read", key=key, started=started, cause=f"answered {code}"
+            ) from refused
         except BotoCoreError as unanswered:
-            raise _unavailable(key, started=started, cause=_named(unanswered)) from unanswered
+            raise _unavailable(
+                operation="read", key=key, started=started, cause=_named(unanswered)
+            ) from unanswered
         with closing(response["Body"]) as body:
             size = response["ContentLength"]
             if size > at_most_bytes:
@@ -79,13 +87,38 @@ class S3AudioStore:
             try:
                 content = body.read()
             except BotoCoreError as cut_off:
-                raise _unavailable(key, started=started, cause=_named(cut_off)) from cut_off
+                raise _unavailable(
+                    operation="read", key=key, started=started, cause=_named(cut_off)
+                ) from cut_off
         return content
 
+    def _delete(self, key: str) -> None:
+        started = time.perf_counter()
+        try:
+            self._client.delete_object(Bucket=self._bucket, Key=key)
+        except ClientError as refused:
+            code = refused.response.get("Error", {}).get("Code", "")
+            # Not `404`: that is what a proxy or a wrong address answers, and S3 answers the
+            # delete of a missing key as any other.
+            if code == "NoSuchKey":
+                return
+            raise _unavailable(
+                operation="delete", key=key, started=started, cause=f"answered {code}"
+            ) from refused
+        except BotoCoreError as unanswered:
+            raise _unavailable(
+                operation="delete", key=key, started=started, cause=_named(unanswered)
+            ) from unanswered
 
-def _unavailable(key: str, *, started: float, cause: str) -> AudioStoreUnavailableError:
+
+def _unavailable(
+    *, operation: str, key: str, started: float, cause: str
+) -> AudioStoreUnavailableError:
     return AudioStoreUnavailableError(
-        key=key, waited_seconds=time.perf_counter() - started, cause=cause
+        operation=operation,
+        key=key,
+        waited_seconds=time.perf_counter() - started,
+        cause=cause,
     )
 
 

@@ -24,6 +24,7 @@ from transcript.config import (
     database_url,
     worker_config,
 )
+from transcript.domain.delete_audio import DeleteAudio
 from transcript.domain.read_transcript import ReadTranscript
 from transcript.domain.take_recording import TakeRecording
 from transcript.domain.transcribe_recording import TranscribeRecording
@@ -46,6 +47,7 @@ from transcript.worker import (
     SystemClock,
     Worker,
     WorkerMetrics,
+    WorkerUseCases,
     run_until_signalled,
     run_worker,
 )
@@ -199,13 +201,19 @@ async def _run_worker(config: WorkerConfig, stop: asyncio.Event) -> None:
             transcriptions = PostgreSQLTranscriptionQueue(
                 pool, answers_within=WORKER_POSTGRESQL_ANSWERS_WITHIN_SECONDS
             )
+            audio_store = S3AudioStore(s3_client, bucket=config.s3_bucket)
             worker = Worker(
                 transcriptions=transcriptions,
-                transcribe=TranscribeRecording(
-                    transcriptions=transcriptions,
-                    audio_store=S3AudioStore(s3_client, bucket=config.s3_bucket),
-                    recognizer=recognizer,
-                    clock=clock,
+                use_cases=WorkerUseCases(
+                    transcribe=TranscribeRecording(
+                        transcriptions=transcriptions,
+                        audio_store=audio_store,
+                        recognizer=recognizer,
+                        clock=clock,
+                    ),
+                    delete_audio=DeleteAudio(
+                        transcriptions=transcriptions, audio_store=audio_store
+                    ),
                 ),
                 clock=clock,
                 pace=Pace(

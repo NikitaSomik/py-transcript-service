@@ -44,10 +44,11 @@ class AudioTooLargeError(Exception):
 class AudioStoreUnavailableError(Exception):
     """The S3 storage did not answer, or answered with an error that may pass."""
 
-    def __init__(self, *, key: str, waited_seconds: float, cause: str) -> None:
+    def __init__(self, *, operation: str, key: str, waited_seconds: float, cause: str) -> None:
         super().__init__(
-            f"read the audio under the key {key}, after {waited_seconds:.3f}s: {cause}"
+            f"{operation} the audio under the key {key}, after {waited_seconds:.3f}s: {cause}"
         )
+        self.operation = operation
         self.key = key
         self.waited_seconds = waited_seconds
         self.cause = cause
@@ -89,6 +90,11 @@ class AudioStore(Protocol):
     async def read(self, key: str, *, at_most_bytes: int) -> bytes:
         """The audio under the key; raise `AudioMissingError` when there is none,
         `AudioTooLargeError` when it is larger than `at_most_bytes`, without reading it, and
+        `AudioStoreUnavailableError` when the S3 storage does not answer."""
+        ...
+
+    async def delete(self, key: str) -> None:
+        """Delete the audio under the key; none there is not an error. Raise
         `AudioStoreUnavailableError` when the S3 storage does not answer."""
         ...
 

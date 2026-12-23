@@ -11,6 +11,7 @@ from typing import Protocol
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, start_http_server
 
 from transcript.config import ListenAddress
+from transcript.domain.delete_audio import DeleteAudio
 from transcript.domain.transcribe_recording import (
     ClaimLostError,
     TranscribeRecording,
@@ -131,31 +132,40 @@ class Pace:
     idle: timedelta
 
 
+@dataclass(frozen=True, kw_only=True)
+class WorkerUseCases:
+    transcribe: TranscribeRecording
+    delete_audio: DeleteAudio
+
+
 class Worker:
-    """Claims one transcription at a time and runs it, holding its lease while it runs."""
+    """Claims one transcription at a time and runs it, holding its lease while it runs;
+    before each claim it deletes the audio that final transcriptions still have."""
 
     def __init__(
         self,
         *,
         transcriptions: TranscriptionQueue,
-        transcribe: TranscribeRecording,
+        use_cases: WorkerUseCases,
         clock: Clock,
         pace: Pace,
         metrics: WorkerMetrics,
     ) -> None:
         self._transcriptions = transcriptions
-        self._transcribe = transcribe
+        self._use_cases = use_cases
         self._clock = clock
         self._pace = pace
         self._metrics = metrics
 
     async def claim_and_run_once(self) -> bool:
-        """Put back the transcriptions whose lease ran out, claim the oldest queued one and
-        run it; return whether there was one to claim. Cancelled while it runs, it gives the
-        transcription back before it lets the cancellation through."""
+        """Put back the transcriptions whose lease ran out, delete the audio of the final
+        ones, claim the oldest queued one and run it; return whether there was one to claim.
+        Cancelled while it runs, it gives the transcription back before it lets the
+        cancellation through."""
         try:
             for put_back in await self._transcriptions.put_back_expired(now=self._clock.now()):
                 self._log_attempt_failed(put_back, because="its lease ran out", extra={})
+            await self._use_cases.delete_audio.handle()
             transcription = await self._transcriptions.claim_oldest_queued(
                 now=self._clock.now(), lease=self._pace.lease
             )
@@ -210,7 +220,7 @@ class Worker:
         try:
             async with asyncio.TaskGroup() as group:
                 renewing = group.create_task(self._renew_lease_while_running(transcription, claim))
-                outcome = await self._transcribe.handle(transcription)
+                outcome = await self._use_cases.transcribe.handle(transcription)
                 renewing.cancel()
         except* ClaimLostError:
             logger.warning("the claim was lost: its work is thrown away", extra=log)
