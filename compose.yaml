@@ -84,7 +84,7 @@ services:
       start_period: 10s
 
   rustfs:
-    image: rustfs/rustfs:1.0.7
+    image: rustfs/rustfs:1.1.0
     restart: unless-stopped
     environment:
       RUSTFS_ADDRESS: 0.0.0.0:9000
