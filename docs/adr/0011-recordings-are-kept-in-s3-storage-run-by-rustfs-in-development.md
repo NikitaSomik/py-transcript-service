@@ -23,13 +23,13 @@ Docker Hub in September 2026; the last one, of September 2025, is frozen on quay
   changed without a line of Transcript or Meet.
 - **Development and the tests run RustFS** (Apache-2.0, released, run the way MinIO was:
   one container, ports 9000 and 9001).
-  *Extended on YYYY-MM-DD, in #PR: beside the monolith, Transcript uses the platform's
+  *Extended on 2026-12-23, in #37: beside the monolith, Transcript uses the platform's
   shared storage in its compose
   ([monolith 0054](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0054-one-s3-storage-serves-the-platform-from-the-monoliths-compose.md));
   this RustFS serves the tests and Transcript run alone.*
 - **The bucket is not versioned.** In a versioned one a delete by key leaves the audio there as
   an older version, while Transcript records it as gone.
-  *Added on YYYY-MM-DD, in #PR.*
+  *Added on 2026-12-23, in #37.*
 - **`/ready` asks the S3 endpoint over HTTP without credentials**: an S3 server refuses an
   anonymous request, and a refusal is an answer; a server error or no answer is not.
   *Extended on 2026-12-18, in #29: the request is `GET /`, not `HEAD /`. RustFS 1.0.7
