@@ -9,7 +9,7 @@ Transcript answers on `http://localhost:8082` (the API) and `127.0.0.1:9100` (th
 worker's metrics). Reading a transcript needs the monolith's access token and its internal
 endpoint, and the API follows the monolith's RabbitMQ. So Transcript runs beside the
 monolith, from [php-workspace-service](https://github.com/NikitaSomik/php-workspace-service)
-checked out in `../php-workspace-service`, with the API on the monolith's network. Meet is
+checked out in `../php-workspace-service`, on the monolith's network and on its S3 storage. Meet is
 not needed: the smoke script hands a recording over as Meet would.
 
 ## Start
@@ -22,14 +22,13 @@ Locally, write `.env.local` as the README's "Running it" says, then:
 
 ```sh
 make build
-make up
-docker network connect workspace-network "$(docker compose ps -q api)"
+make up-with-monolith
 ```
 
-The image holds a copy of the code, so `make build` comes first after each change. The
-last line puts the API on the monolith's network, where `nginx` and `rabbitmq` resolve;
-this repository has no compose file for it yet. Run it again after each `make up` that
-recreates the API.
+The image holds a copy of the code, so `make build` comes first after each change. `make up`
+alone starts Transcript without the monolith, on its own RustFS; the README says what to mind
+when changing between the two. The tests use that RustFS: beside the monolith, start it with
+`docker compose up -d --wait rustfs`.
 
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) the image cannot be built as it is: Docker
 is not started, Docker Hub limits the session's address, GitHub's container registry is
@@ -43,7 +42,7 @@ instead, from the repository root:
 It starts Docker with `mirror.gcr.io` as its registry mirror, makes uv's image from the uv
 on the host, builds Transcript's image from its own Dockerfile with the proxy and its
 certificate added in front, writes `.env.local` from the monolith's, starts the API and the
-worker and connects the API to the monolith's network. It stops with a message when the
+worker beside the monolith, and Transcript's own RustFS for the tests. It stops with a message when the
 monolith is not running, and refuses to run outside a cloud session, where it would
 overwrite a local `.env.local` and Docker's settings.
 
@@ -70,7 +69,7 @@ body.
 For the change at hand, add the requests that reach it, in the same way: a member's cookie
 jar from the monolith's login on `http://localhost`, sent to `http://localhost:8082` (the
 cookie is for `localhost`, so `127.0.0.1` gets `401`). A recording with tracks needs their
-audio in RustFS's `recordings` bucket.
+audio in the `recordings` bucket of the monolith's S3 storage, `http://127.0.0.1:9000`.
 
 ## Stop
 
@@ -78,11 +77,14 @@ audio in RustFS's `recordings` bucket.
 make down
 ```
 
+Stop Transcript before the monolith: the monolith's network cannot be removed while
+Transcript is on it.
+
 Never `docker compose down -v`: it deletes the database and the recordings.
 
 ## When it fails
 
-- `503` on a read: the API is not on `workspace-network`, or its
+- `503` on a read: the API is not on `workspace-network`, started with `make up`, or its
   `TRANSCRIPT_SERVICE_TOKEN` differs from the monolith's.
 - `401` on a read with a valid login: the request went to `127.0.0.1`, or
   `ACCESS_TOKEN_PUBLIC_KEY` is not the monolith's current `config/jwt/public.pem`.

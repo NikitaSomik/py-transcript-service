@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: help build up down logs sync fmt check-fmt lint typecheck audit test verify-fast verify
+.PHONY: help build up up-with-monolith down logs sync fmt check-fmt lint typecheck audit test verify-fast verify
 
 TEST_DATABASE_URL ?= postgresql://transcript:secret@127.0.0.1:5434/transcript
 
@@ -11,6 +11,9 @@ build:          ## Rebuild the Transcript image
 
 up:             ## Start the API, the worker, PostgreSQL and RustFS, migrations applied
 	docker compose up -d --wait
+
+up-with-monolith: ## Start them on the monolith's network and its S3 storage; the monolith first
+	docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait
 
 down:           ## Stop the containers
 	docker compose down

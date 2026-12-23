@@ -1,7 +1,7 @@
 # 0006. Audio is read through the `AudioStore` port and deleted once its transcription is final
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
+- Date: 2026-12-23
 - Implemented in: #36
 
 ## Context

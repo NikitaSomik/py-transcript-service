@@ -63,5 +63,5 @@ recordings_token=$(grep '^RECORDINGS_TOKEN=' .env.local)
   echo "S3_SECRET_ACCESS_KEY=transcript-secret"
 } > "$WORK/env"
 cp "$WORK/env" .env.local
-docker compose up -d --wait --no-build --force-recreate api worker
-docker network connect workspace-network "$(docker compose ps -q api)"
+docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait --no-build --force-recreate api worker
+docker compose up -d --wait rustfs

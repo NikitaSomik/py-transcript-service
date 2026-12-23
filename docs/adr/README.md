@@ -38,7 +38,7 @@ Statuses:
 | [0003](0003-a-transcript-belongs-to-its-meeting.md) | A transcript belongs to its meeting, and each phrase to the participant who said it | accepted | 2026-11-26 |
 | [0004](0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) | Speech is recognized locally by faster-whisper, behind the `SpeechRecognizer` port | proposed | |
 | [0005](0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) | A transcription is a job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED` | accepted | 2026-11-26 |
-| [0006](0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) | Audio is read through the `AudioStore` port and deleted once its transcription is final | accepted | YYYY-MM-DD |
+| [0006](0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) | Audio is read through the `AudioStore` port and deleted once its transcription is final | accepted | 2026-12-23 |
 | [0007](0007-a-transcript-is-read-by-a-member-who-may-view-the-workspace.md) | A transcript is read by whoever may `view` its workspace, asked of the monolith, and is read when its page loads | accepted, superseded in part by [0012](0012-transcript-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) | 2026-11-29 |
 | [0008](0008-the-http-api-is-served-by-fastapi.md) | The HTTP API is served by FastAPI on uvicorn | accepted | 2026-11-26 |
 | [0009](0009-transcript-exposes-prometheus-metrics-and-json-logs.md) | Transcript exposes Prometheus metrics and writes JSON logs, for the observability stack to collect | accepted | 2026-11-26 |

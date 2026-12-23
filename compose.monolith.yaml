@@ -1,0 +1,39 @@
+services:
+  api:
+    environment:
+      S3_URL: http://s3:9000
+      MONOLITH_URL: http://nginx:8080
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+    depends_on: !override
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      default:
+      workspace-network:
+        aliases:
+          - transcript
+
+  worker:
+    environment:
+      S3_URL: http://s3:9000
+      S3_ACCESS_KEY_ID: workspace
+      S3_SECRET_ACCESS_KEY: workspace-secret
+    depends_on: !override
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      default:
+      workspace-network:
+        aliases:
+          - transcript-worker
+
+  rustfs:
+    profiles: [without-monolith]
+
+networks:
+  workspace-network:
+    external: true
