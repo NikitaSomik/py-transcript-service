@@ -10,6 +10,7 @@ import psycopg
 from psycopg import AsyncCursor, sql
 from psycopg.rows import TupleRow, class_row
 
+from transcript.domain.delete_audio import UndeletedAudio
 from transcript.domain.recording import Language, Recording, Track, UserId
 from transcript.domain.transcribe_recording import (
     ClaimLostError,
@@ -157,6 +158,30 @@ class PostgreSQLTranscriptionQueue:
                     )
                     for phrase in transcription.phrases
                 ],
+            )
+
+    async def undeleted_audio(
+        self, *, begin_after: int | None, at_most: int
+    ) -> tuple[UndeletedAudio, ...]:
+        async with (
+            self._transaction("find the audio of the final transcriptions") as cursor,
+            cursor.connection.cursor(row_factory=class_row(UndeletedAudio)) as audio,
+        ):
+            await audio.execute(
+                "SELECT k.id AS track_id, k.key, k.transcription_id, t.meeting_id"
+                " FROM transcription_tracks k JOIN transcriptions t ON t.id = k.transcription_id"
+                " WHERE NOT k.audio_gone AND t.status IN ('done', 'failed')"
+                " ORDER BY coalesce(k.id <= %s::bigint, false), k.id LIMIT %s",
+                (begin_after, at_most),
+            )
+            return tuple(await audio.fetchall())
+
+    async def record_audio_gone(self, track_id: int) -> None:
+        async with self._transaction(
+            f"record that the audio of track {track_id} is gone"
+        ) as cursor:
+            await cursor.execute(
+                "UPDATE transcription_tracks SET audio_gone = true WHERE id = %s", (track_id,)
             )
 
     async def count_queued(self) -> int:

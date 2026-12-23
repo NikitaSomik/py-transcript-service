@@ -16,6 +16,7 @@ from tests.signals import FakeRandom, FakeSignalQueue, FakeWait
 from transcript.accesscache.cache import AccessCache, ticks_every
 from transcript.accesssignals.consumer import AccessSignals
 from transcript.accesstoken.verifier import AccessTokenVerifier
+from transcript.domain.delete_audio import DeleteAudio
 from transcript.domain.read_transcript import ReadTranscript
 from transcript.domain.take_recording import TakeRecording
 from transcript.domain.transcribe_recording import AudioStore, SpeechRecognizer, TranscribeRecording
@@ -29,7 +30,7 @@ from transcript.postgres.transcription_queue import PostgreSQLTranscriptionQueue
 from transcript.postgres.transcriptions import PostgreSQLTranscriptions
 from transcript.postgres.transcripts import PostgreSQLTranscripts
 from transcript.s3.endpoint import S3Endpoint
-from transcript.worker import Pace, SystemClock, Worker, WorkerMetrics
+from transcript.worker import Pace, SystemClock, Worker, WorkerMetrics, WorkerUseCases
 
 ANSWERS_WITHIN_IN_TESTS = 0.5
 # A wait a healthy PostgreSQL never misses, even on a busy CI runner: a worker with the short
@@ -177,11 +178,14 @@ def worker_of(
     queue = PostgreSQLTranscriptionQueue(pool, answers_within=postgresql_answers_within)
     return Worker(
         transcriptions=queue,
-        transcribe=TranscribeRecording(
-            transcriptions=queue,
-            audio_store=ports.audio_store,
-            recognizer=ports.recognizer,
-            clock=ports.clock,
+        use_cases=WorkerUseCases(
+            transcribe=TranscribeRecording(
+                transcriptions=queue,
+                audio_store=ports.audio_store,
+                recognizer=ports.recognizer,
+                clock=ports.clock,
+            ),
+            delete_audio=DeleteAudio(transcriptions=queue, audio_store=ports.audio_store),
         ),
         clock=ports.clock,
         pace=pace,

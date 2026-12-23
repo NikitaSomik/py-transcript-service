@@ -97,7 +97,15 @@ the most speech.
 
 A worker whose lease ran out while it still worked writes nothing: every write names its
 claim, and a claim that no longer holds the transcription is refused, so the phrases are
-written once. The worker's `/metrics` counts transcriptions by final status, the time from
+written once.
+
+Once a transcription is `done` or `failed`, the files of its tracks are deleted from the S3
+storage: before each claim the worker deletes the audio that final transcriptions still
+have, at most 100 files, and records each as gone. A file already gone is not an error.
+When the S3 storage does not answer, the transcription stays final, new work is claimed, and
+a later round deletes what is left.
+
+The worker's `/metrics` counts transcriptions by final status, the time from
 the hand-over to `done`, recognition seconds per minute of audio and the transcriptions
 `queued`. The model is downloaded from Hugging Face, at the revision `WHISPER_MODEL_REVISION`
 pins, into `WHISPER_MODELS_DIR` the first time the worker starts; compose keeps it in a

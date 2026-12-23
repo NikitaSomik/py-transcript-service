@@ -19,6 +19,7 @@ from tests.running import (
     WorkerPorts,
     worker_of,
 )
+from transcript.domain.delete_audio import MOST_DELETED_IN_A_ROUND
 from transcript.domain.recording import Language, Recording, Track, UserId
 from transcript.domain.take_recording import TakeRecording
 from transcript.domain.transcription import MOST_ATTEMPTS
@@ -95,6 +96,21 @@ class Stand:
             ).fetchone()
         assert row is not None
         return row
+
+    def all_failed(self) -> None:
+        with psycopg.connect(self.database_url) as connection:
+            connection.execute("UPDATE transcriptions SET status = 'failed'")
+
+    def audio_gone(self, meeting_id: uuid.UUID) -> bool:
+        with psycopg.connect(self.database_url) as connection:
+            row = connection.execute(
+                "SELECT bool_and(k.audio_gone) FROM transcription_tracks k"
+                " JOIN transcriptions t ON t.id = k.transcription_id WHERE t.meeting_id = %s",
+                (meeting_id,),
+            ).fetchone()
+        assert row is not None
+        gone: bool = row[0]
+        return gone
 
     def next_attempt_due_at(self, meeting_id: uuid.UUID) -> datetime | None:
         with psycopg.connect(self.database_url) as connection:
@@ -1054,3 +1070,243 @@ async def test_a_transcription_given_back_on_a_stop_is_claimed_again_at_once(
     assert stand.next_attempt_due_at(meeting_id) is None
     assert await stand.worker(next_worker).claim_and_run_once()
     assert stand.row(meeting_id)[:2] == ("done", 1)
+
+
+async def test_the_audio_of_a_done_transcription_is_deleted_in_the_next_step(stand: Stand) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "anna", Speech(phrases=((0, 1, "Grüße"),)))
+    stand.has(recognizer, "ben", Speech())
+    meeting_id = await stand.handed_over(track(7, "anna"), track(8, "ben"))
+    worker = stand.worker(recognizer)
+
+    await worker.claim_and_run_once()
+    assert not await worker.claim_and_run_once()
+
+    assert stand.audio.audio == {}
+    assert stand.audio_gone(meeting_id)
+    assert stand.row(meeting_id)[0] == "done"
+    assert [text for *_, text in stand.phrases(meeting_id)] == ["Grüße"]
+
+
+async def test_audio_once_gone_is_not_deleted_again(stand: Stand) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech())
+    await stand.handed_over(track(7, "a"))
+    worker = stand.worker(recognizer)
+
+    for _ in range(4):
+        await worker.claim_and_run_once()
+
+    assert stand.audio.deletes == ["a"]
+
+
+async def test_the_audio_of_a_failed_transcription_is_deleted_and_a_missing_file_is_no_error(
+    stand: Stand,
+) -> None:
+    stand.audio.audio["ben"] = b"ben"
+    meeting_id = await stand.handed_over(track(7, "missing"), track(8, "ben"))
+    worker = stand.worker(FakeSpeechRecognizer())
+
+    await worker.claim_and_run_once()
+    await worker.claim_and_run_once()
+
+    assert stand.row(meeting_id)[0] == "failed"
+    assert stand.audio.audio == {}
+    assert stand.audio_gone(meeting_id)
+
+
+async def test_the_audio_of_a_transcription_failed_by_its_lease_is_deleted(stand: Stand) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech())
+    meeting_id = await stand.handed_over(track(7, "a"))
+    with psycopg.connect(stand.database_url) as connection:
+        connection.execute(
+            "UPDATE transcriptions SET status = 'processing', attempts = %s,"
+            " claim_id = gen_random_uuid(), lease_expires_at = %s",
+            (MOST_ATTEMPTS, stand.clock.now() - timedelta(seconds=1)),
+        )
+
+    await stand.worker(recognizer).claim_and_run_once()
+
+    assert stand.row(meeting_id)[0] == "failed"
+    assert stand.audio.audio == {}
+    assert stand.audio_gone(meeting_id)
+
+
+async def test_audio_the_s3_storage_did_not_delete_is_deleted_by_the_next_worker(
+    stand: Stand, logs: io.StringIO
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "anna", Speech())
+    stand.has(recognizer, "ben", Speech())
+    meeting_id = await stand.handed_over(track(7, "anna"), track(8, "ben"))
+    worker = stand.worker(recognizer)
+    await worker.claim_and_run_once()
+    stand.audio.unavailable = {"ben"}
+
+    await worker.claim_and_run_once()
+
+    assert stand.row(meeting_id)[0] == "done"
+    assert not stand.audio_gone(meeting_id)
+    assert "ben" in stand.audio.audio
+    [warning] = [
+        line
+        for line in map(json.loads, logs.getvalue().splitlines())
+        if line["logger"] == "transcript.domain.delete_audio" and line["level"] == "WARNING"
+    ]
+    assert warning["meeting_id"] == str(meeting_id)
+    assert "ben" in warning["cause"]
+
+    stand.audio.unavailable = set()
+    await stand.worker(FakeSpeechRecognizer()).claim_and_run_once()
+
+    assert stand.audio.audio == {}
+    assert stand.audio_gone(meeting_id)
+
+
+async def test_audio_left_is_deleted_before_new_work_is_claimed(stand: Stand) -> None:
+    recognizer = FakeSpeechRecognizer(hold=asyncio.Event())
+    stand.has(recognizer, "next", Speech())
+    stand.audio.audio["bad"] = b"noise"
+    await stand.handed_over(track(7, "bad"))
+    await stand.handed_over(track(7, "next"))
+    worker = stand.worker(recognizer)
+    await worker.claim_and_run_once()
+
+    step = asyncio.ensure_future(worker.claim_and_run_once())
+    async with running(step):
+        await until_recognizing(recognizer, step)
+        assert list(stand.audio.audio) == ["next"]
+
+
+async def test_new_work_is_claimed_while_the_audio_of_the_last_cannot_be_deleted(
+    stand: Stand,
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "first", Speech())
+    stand.has(recognizer, "second", Speech())
+    await stand.handed_over(track(7, "first"))
+    second = await stand.handed_over(track(7, "second"))
+    worker = stand.worker(recognizer)
+    await worker.claim_and_run_once()
+    stand.audio.unavailable = {"first"}
+
+    assert await worker.claim_and_run_once()
+
+    assert stand.row(second)[0] == "done"
+
+
+async def test_audio_that_can_never_be_deleted_keeps_no_other_audio(stand: Stand) -> None:
+    keys = ("never", "of the same meeting", "never too", "last")
+    stand.audio.audio = dict.fromkeys(keys, b"OggS")
+    first = await stand.handed_over(track(7, keys[0]), track(8, keys[1]))
+    second = await stand.handed_over(track(7, keys[2]), track(8, keys[3]))
+    stand.all_failed()
+    stand.audio.unavailable = {"never", "never too"}
+    worker = stand.worker(FakeSpeechRecognizer())
+
+    for _ in range(3):
+        await worker.claim_and_run_once()
+
+    assert set(stand.audio.audio) == {"never", "never too"}
+    assert not stand.audio_gone(first)
+    assert not stand.audio_gone(second)
+
+    stand.audio.unavailable = set()
+    await worker.claim_and_run_once()
+
+    assert stand.audio.audio == {}
+    assert stand.audio_gone(first)
+    assert stand.audio_gone(second)
+
+
+async def test_a_backlog_of_audio_is_deleted_in_rounds_that_let_new_work_through(
+    stand: Stand,
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    backlog = [track(7, f"old {number}") for number in range(MOST_DELETED_IN_A_ROUND + 1)]
+    await stand.handed_over(*backlog)
+    stand.all_failed()
+    stand.has(recognizer, "new", Speech())
+    new = await stand.handed_over(track(7, "new"))
+    worker = stand.worker(recognizer)
+
+    await worker.claim_and_run_once()
+    assert stand.audio.deletes == [track.key for track in backlog[:-1]]
+    assert stand.row(new)[0] == "done"
+
+    await worker.claim_and_run_once()
+    assert stand.audio.deletes[MOST_DELETED_IN_A_ROUND:] == [backlog[-1].key, "new"]
+
+
+async def test_two_workers_deleting_the_same_audio_both_go_on(stand: Stand) -> None:
+    stand.audio.audio["a"] = b"OggS"
+    meeting_id = await stand.handed_over(track(7, "a"))
+    stand.all_failed()
+    stand.audio.hold_deletes = asyncio.Barrier(2)
+    steps = asyncio.gather(
+        *(stand.worker(FakeSpeechRecognizer()).claim_and_run_once() for _ in range(2))
+    )
+    async with running(steps), asyncio.timeout(5):
+        assert await steps == [False, False]
+
+    assert stand.audio.deletes == ["a", "a"]
+    assert stand.audio_gone(meeting_id)
+
+
+async def test_the_audio_of_a_queued_or_processing_transcription_is_never_deleted(
+    stand: Stand,
+) -> None:
+    recognizer = FakeSpeechRecognizer(hold=asyncio.Event())
+    stand.has(recognizer, "processing", Speech())
+    stand.has(recognizer, "queued", Speech())
+    await stand.handed_over(track(7, "processing"))
+    waiting = await stand.handed_over(track(7, "queued"))
+    with psycopg.connect(stand.database_url) as connection:
+        connection.execute(
+            "UPDATE transcriptions SET attempts = 1, next_attempt_due_at = %s"
+            " WHERE meeting_id = %s",
+            (stand.clock.now() + timedelta(minutes=1), waiting),
+        )
+    step = asyncio.ensure_future(stand.worker(recognizer).claim_and_run_once())
+    async with running(step):
+        await until_recognizing(recognizer, step)
+
+        assert not await stand.worker(FakeSpeechRecognizer()).claim_and_run_once()
+
+        assert stand.audio.deletes == []
+
+
+async def test_a_transcription_failed_at_the_hand_over_has_no_audio_to_delete(
+    stand: Stand,
+) -> None:
+    meeting_id = await stand.handed_over(lost=frozenset({UserId(7)}))
+
+    await stand.worker(FakeSpeechRecognizer()).claim_and_run_once()
+
+    assert stand.row(meeting_id)[0] == "failed"
+    assert stand.audio.deletes == []
+
+
+async def test_a_worker_told_to_stop_while_it_deletes_audio_leaves_it_to_the_next_worker(
+    stand: Stand,
+) -> None:
+    recognizer = FakeSpeechRecognizer()
+    stand.has(recognizer, "a", Speech())
+    meeting_id = await stand.handed_over(track(7, "a"))
+    stand.audio.hold_deletes = asyncio.Event()
+    stop = asyncio.Event()
+    running_worker = asyncio.create_task(stand.worker(recognizer).run(stop))
+    async with running(running_worker):
+        async with asyncio.timeout(5):
+            await stand.audio.deleting.wait()
+            stop.set()
+            await running_worker
+    assert stand.row(meeting_id)[0] == "done"
+    assert not stand.audio_gone(meeting_id)
+
+    stand.audio.hold_deletes = None
+    await stand.worker(FakeSpeechRecognizer()).claim_and_run_once()
+
+    assert stand.audio.audio == {}
+    assert stand.audio_gone(meeting_id)

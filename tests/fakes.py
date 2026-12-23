@@ -25,6 +25,9 @@ class FakeAudioStore:
         self.unavailable: set[str] = set()
         self.too_large: set[str] = set()
         self.reads: list[str] = []
+        self.deletes: list[str] = []
+        self.deleting = asyncio.Event()
+        self.hold_deletes: asyncio.Event | asyncio.Barrier | None = None
         self.bounds: list[int] = []
 
     async def read(self, key: str, *, at_most_bytes: int) -> bytes:
@@ -34,13 +37,24 @@ class FakeAudioStore:
             raise AudioTooLargeError(key=key, size=at_most_bytes + 1)
         if key in self.unavailable:
             raise AudioStoreUnavailableError(
-                key=key, waited_seconds=0, cause="the fake S3 storage is down"
+                operation="read", key=key, waited_seconds=0, cause="the fake S3 storage is down"
             )
         if key not in self.audio:
             raise AudioMissingError(key)
         if len(self.audio[key]) > at_most_bytes:
             raise AudioTooLargeError(key=key, size=len(self.audio[key]))
         return self.audio[key]
+
+    async def delete(self, key: str) -> None:
+        self.deletes.append(key)
+        self.deleting.set()
+        if self.hold_deletes is not None:
+            await self.hold_deletes.wait()
+        if key in self.unavailable:
+            raise AudioStoreUnavailableError(
+                operation="delete", key=key, waited_seconds=0, cause="the fake S3 storage is down"
+            )
+        self.audio.pop(key, None)
 
 
 @dataclass(frozen=True, kw_only=True)
