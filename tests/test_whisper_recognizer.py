@@ -134,6 +134,27 @@ class HeldWhisper(WhisperModel):
             assert self.let_go.wait(timeout=10)
 
 
+class OverrunningWhisper(WhisperModel):
+    """A model that times a phrase past the end of the audio, and one wholly after it, as
+    faster-whisper may: it hears the last window of an audio filled up to 30 seconds."""
+
+    def __init__(self) -> None:
+        pass
+
+    @override
+    def transcribe(
+        self, audio: object, *args: object, **kwargs: object
+    ) -> tuple[Iterator["Segment"], "TranscriptionInfo"]:
+        lasts = np.size(cast("Samples", audio)) / SAMPLE_RATE
+        segments = (
+            SimpleNamespace(start=lasts - 1, end=lasts + 6, text="cut short"),
+            SimpleNamespace(start=lasts + 1, end=lasts + 2, text="after the end"),
+        )
+        return cast("Iterator[Segment]", iter(segments)), cast(
+            "TranscriptionInfo", SimpleNamespace()
+        )
+
+
 @pytest.mark.parametrize(
     ("name", "language"),
     [
@@ -207,6 +228,25 @@ async def test_the_phrases_of_a_track_longer_than_a_chunk_keep_their_offsets_and
         assert abs(next_phrase - speech_goes_on) < timedelta(seconds=1)
     starts = [phrase.start for phrase in recognition.phrases]
     assert starts == sorted(starts)
+
+
+async def test_a_phrase_the_model_times_past_the_end_of_its_chunk_ends_with_the_chunk() -> None:
+    recognizer = WhisperSpeechRecognizer(
+        OverrunningWhisper(),
+        recognized_by=RecognizedBy(model="tiny", revision="0" * 40, engine="overrunning"),
+        chunk_length=SHORT_CHUNKS,
+    )
+    audio = sample("two-minutes-en.ogg")
+
+    recognition = await recognizer.recognize(audio, Language.ENGLISH)
+
+    [first, second, *_] = chunks_of(audio, length=SHORT_CHUNKS, stopping=threading.Event())
+    assert [(phrase.start, phrase.end) for phrase in recognition.phrases[:3]] == [
+        (second.offset - timedelta(seconds=1), second.offset),
+        (second.offset, second.offset),
+        (second.offset + second.lasts - timedelta(seconds=1), second.offset + second.lasts),
+    ]
+    assert first.offset + first.lasts == second.offset
 
 
 async def test_the_language_of_a_track_silent_for_its_first_chunks_is_detected(

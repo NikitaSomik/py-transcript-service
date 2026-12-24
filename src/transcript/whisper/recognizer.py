@@ -130,9 +130,10 @@ class WhisperSpeechRecognizer:
                 raise RecognitionStoppedError
             text = segment.text.strip()
             if text:
+                # Whisper may time a phrase past the end of what it heard: into the next chunk.
                 yield RecognizedPhrase(
-                    start=chunk.offset + timedelta(seconds=segment.start),
-                    end=chunk.offset + timedelta(seconds=segment.end),
+                    start=chunk.offset + min(timedelta(seconds=segment.start), chunk.lasts),
+                    end=chunk.offset + min(timedelta(seconds=segment.end), chunk.lasts),
                     text=text,
                 )
 

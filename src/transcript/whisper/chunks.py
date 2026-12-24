@@ -48,6 +48,10 @@ class Chunk:
     offset: timedelta
     samples: Samples
 
+    @property
+    def lasts(self) -> timedelta:
+        return timedelta(seconds=self.samples.size / SAMPLE_RATE)
+
 
 def chunks_of(audio: bytes, *, length: ChunkLength, stopping: threading.Event) -> Iterator[Chunk]:
     """The track's chunks, each decoded once it is asked for; raise `RecognitionStoppedError`
