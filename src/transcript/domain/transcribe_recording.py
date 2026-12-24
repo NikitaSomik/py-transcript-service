@@ -18,8 +18,7 @@ from transcript.domain.transcription import (
 logger = logging.getLogger(__name__)
 
 LONGEST_TRACK = timedelta(minutes=240)
-"""Longer than any meeting can last: a track past it is not a meeting's, and decoding it could
-take more memory than the worker has."""
+"""Longer than any meeting can last: a track past it is not a meeting's."""
 
 LARGEST_TRACK_BYTES = int(LONGEST_TRACK.total_seconds() * 128_000 / 8)
 """The longest track at 128 kbit/s, four times the bitrate of speech in Opus: a file past it is
@@ -111,8 +110,8 @@ class RecognizedPhrase:
 
 @dataclass(frozen=True, kw_only=True)
 class Recognition:
-    """The phrases of one track, and the language they were recognized in; none when the
-    track holds no sound to detect one from."""
+    """The phrases of one track, and the language they were recognized in; none when none
+    was chosen and the track holds no speech to detect one from."""
 
     language: Language | None
     phrases: tuple[RecognizedPhrase, ...]

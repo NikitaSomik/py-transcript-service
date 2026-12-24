@@ -1,5 +1,6 @@
 import io
 import threading
+from collections.abc import Iterator
 from datetime import timedelta
 from functools import partial
 from importlib.metadata import version
@@ -8,9 +9,9 @@ from typing import Self
 
 import av
 import numpy as np
-from numpy.typing import NDArray
 
 from faster_whisper import WhisperModel
+from faster_whisper.vad import get_speech_timestamps
 from transcript.config import MalformedVariableError
 from transcript.domain.recording import Language
 from transcript.domain.transcribe_recording import (
@@ -20,33 +21,53 @@ from transcript.domain.transcribe_recording import (
 )
 from transcript.domain.transcription import RecognizedBy
 from transcript.threads import in_a_stoppable_thread, in_a_thread
+from transcript.whisper.chunks import (
+    SAMPLE_RATE,
+    Chunk,
+    ChunkLength,
+    RecognitionStoppedError,
+    Samples,
+    chunks_of,
+)
 
-SAMPLE_RATE = 16_000
-"""The rate Whisper's models hear at."""
+CHUNK_LENGTH = ChunkLength(shortest=timedelta(minutes=10), cut_within=timedelta(seconds=30))
+
+_SPEECH_TO_TELL_A_LANGUAGE_BY = 30 * SAMPLE_RATE
+"""As much as Whisper hears at once."""
 
 _DEVICE = "cpu"
 _COMPUTE_TYPE = "int8"
 
 
-class _RecognitionStoppedError(Exception):
-    pass
-
-
 class WhisperSpeechRecognizer:
-    """faster-whisper on the CPU. The model blocks for as long as the audio lasts, so each
+    """faster-whisper on the CPU, a chunk of the track at a time. The model blocks, so each
     call runs off the event loop; a recognition that is cancelled stops after the segment it
-    is on. No type of faster-whisper leaves this class."""
+    is on, or before the next step of its chunk. No type of faster-whisper leaves this class."""
 
-    def __init__(self, whisper: WhisperModel, *, recognized_by: RecognizedBy) -> None:
+    def __init__(
+        self,
+        whisper: WhisperModel,
+        *,
+        recognized_by: RecognizedBy,
+        chunk_length: ChunkLength = CHUNK_LENGTH,
+    ) -> None:
         self._whisper = whisper
         self._recognized_by = recognized_by
+        self._chunk_length = chunk_length
 
     @property
     def recognized_by(self) -> RecognizedBy:
         return self._recognized_by
 
     @classmethod
-    def loaded(cls, model: str, *, revision: str, models_dir: str) -> Self:
+    def loaded(
+        cls,
+        model: str,
+        *,
+        revision: str,
+        models_dir: str,
+        chunk_length: ChunkLength = CHUNK_LENGTH,
+    ) -> Self:
         """The model of that size or name at that revision of its weights, downloaded into
         `models_dir` the first time. It blocks: call it before the worker starts its loop.
         A local directory is refused: faster-whisper loads it as it is, whatever the
@@ -72,6 +93,7 @@ class WhisperSpeechRecognizer:
                     f" ctranslate2 {version('ctranslate2')} {_DEVICE} {_COMPUTE_TYPE}"
                 ),
             ),
+            chunk_length=chunk_length,
         )
 
     async def duration_of(self, audio: bytes) -> timedelta:
@@ -86,31 +108,56 @@ class WhisperSpeechRecognizer:
     def _recognized(
         self, audio: bytes, language: Language | None, stopping: threading.Event
     ) -> Recognition:
-        samples = _decoded(audio)
-        if samples.size == 0:
-            return Recognition(language=language, phrases=())
         if language is None:
-            language = self._most_likely_language(samples)
-        segments, _ = self._whisper.transcribe(samples, language=language.value, vad_filter=True)
+            language = self._most_likely_language(audio, stopping)
+            if language is None:
+                return Recognition(language=None, phrases=())
         phrases: list[RecognizedPhrase] = []
-        for segment in segments:
+        for chunk in chunks_of(audio, length=self._chunk_length, stopping=stopping):
             if stopping.is_set():
-                raise _RecognitionStoppedError
-            text = segment.text.strip()
-            if text:
-                phrases.append(
-                    RecognizedPhrase(
-                        start=timedelta(seconds=segment.start),
-                        end=timedelta(seconds=segment.end),
-                        text=text,
-                    )
-                )
+                raise RecognitionStoppedError
+            phrases.extend(self._phrases_of(chunk, language, stopping))
         return Recognition(language=language, phrases=tuple(phrases))
 
-    def _most_likely_language(self, samples: NDArray[np.float32]) -> Language:
+    def _phrases_of(
+        self, chunk: Chunk, language: Language, stopping: threading.Event
+    ) -> Iterator[RecognizedPhrase]:
+        segments, _ = self._whisper.transcribe(
+            chunk.samples, language=language.value, vad_filter=True
+        )
+        for segment in segments:
+            if stopping.is_set():
+                raise RecognitionStoppedError
+            text = segment.text.strip()
+            if text:
+                # Whisper may time a phrase past the end of what it heard: into the next chunk.
+                yield RecognizedPhrase(
+                    start=chunk.offset + min(timedelta(seconds=segment.start), chunk.lasts),
+                    end=chunk.offset + min(timedelta(seconds=segment.end), chunk.lasts),
+                    text=text,
+                )
+
+    def _most_likely_language(self, audio: bytes, stopping: threading.Event) -> Language | None:
         """The likeliest of Transcript's languages, not of all Whisper knows: on Ukrainian
-        speech it often finds Russian, which no meeting is held in."""
-        _, _, probabilities = self._whisper.detect_language(samples, vad_filter=True)
+        speech it often finds Russian, which no meeting is held in; none without speech. It is
+        heard in the first speech of the track, from as many chunks as that takes: a chunk may
+        hold one word, too little to tell a language by."""
+        heard: list[Samples] = []
+        still_to_hear = _SPEECH_TO_TELL_A_LANGUAGE_BY
+        for chunk in chunks_of(audio, length=self._chunk_length, stopping=stopping):
+            if stopping.is_set():
+                raise RecognitionStoppedError
+            for spoken in get_speech_timestamps(chunk.samples):
+                speech = chunk.samples[spoken["start"] : spoken["end"]][:still_to_hear].copy()
+                heard.append(speech)
+                still_to_hear -= speech.size
+            if still_to_hear == 0:
+                break
+        if not heard:
+            return None
+        if stopping.is_set():
+            raise RecognitionStoppedError
+        _, _, probabilities = self._whisper.detect_language(np.concatenate(heard))
         probability_of = dict(probabilities)
         return max(Language, key=lambda language: probability_of.get(language.value, 0.0))
 
@@ -127,25 +174,3 @@ def _duration_of(audio: bytes) -> timedelta:
     except (av.FFmpegError, IndexError) as unreadable:
         raise UndecodableAudioError(f"{type(unreadable).__name__}: {unreadable}") from unreadable
     raise UndecodableAudioError("the container does not say how long the audio lasts")
-
-
-def _decoded(audio: bytes) -> NDArray[np.float32]:
-    """The audio as one channel of floats at the rate the model hears. Decoded here rather
-    than by faster-whisper's `decode_audio`, which passes PyAV an option PyAV 17 dropped."""
-    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
-    chunks: list[NDArray[np.float32]] = []
-    try:
-        with av.open(io.BytesIO(audio), mode="r") as container:
-            for frame in container.decode(audio=0):
-                chunks.extend(_floats_of(resampled) for resampled in resampler.resample(frame))
-            chunks.extend(_floats_of(resampled) for resampled in resampler.resample(None))
-    except av.FFmpegError as unreadable:
-        raise UndecodableAudioError(f"{type(unreadable).__name__}: {unreadable}") from unreadable
-    if not chunks:
-        return np.zeros(0, dtype=np.float32)
-    return np.concatenate(chunks, axis=1).reshape(-1)
-
-
-def _floats_of(frame: av.AudioFrame) -> NDArray[np.float32]:
-    """A frame of signed 16-bit samples as floats between -1 and 1."""
-    return (frame.to_ndarray().astype(np.float32) / 32768.0).astype(np.float32)

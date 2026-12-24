@@ -33,6 +33,9 @@ beside the first. Transcript already keeps its data in PostgreSQL.
 - **A worker stopped by a signal gives its transcription back**: `queued`, without counting
   the attempt, since nothing failed. It stops recognizing after the segment it is on rather
   than finishing the track, which takes minutes.
+  *Extended on 2026-12-24, in ticket 043: it also stops between the steps before the first
+  segment, decoding and detecting the language, since a track is taken in chunks
+  ([0004](0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md)).*
 - **A transient failure (the S3 storage or the database not answering, the worker killed) is tried
   again, three times in all**; after the third the transcription is `failed`. A file that
   cannot be decoded, or a track longer than a meeting can be, is `failed` at once.
