@@ -50,6 +50,8 @@ language; the time is seconds of recognition per minute of audio.
 | Parakeet v3, parts of 50 to 60 s | 14.7 | 9.3 | 8.5 | 11.4 | 1.7 | 2.5 GB |
 | Whisper `small` | 12.4 | 10.9 | 17.6 | 13.5 | 11.6 | 1.7 GB |
 
+- **Chosen: Whisper `large-v3-turbo`.** Parakeet Ultra measured better, but its conversion
+  for the CPU has no known publisher; ADR 0004 says why that decided.
 - **Parakeet v3 leaves out whole English sentences** when it hears more than one at a time;
   Ultra, trained further from it, does not.
 - **Cut at each silence, Parakeet is worse in German and Ukrainian**: a word or two by

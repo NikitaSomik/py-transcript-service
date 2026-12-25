@@ -35,8 +35,8 @@ services:
       S3_URL: http://rustfs:9000
       S3_BUCKET: recordings
       S3_REGION: us-east-1
-      WHISPER_MODEL: tiny
-      WHISPER_MODEL_REVISION: d90ca5fe260221311c53c58e660288d3deb8d356
+      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
+      WHISPER_MODEL_REVISION: ${WHISPER_MODEL_REVISION:-0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf}
       WHISPER_MODELS_DIR: /models
       LEASE_SECONDS: "300"
       LEASE_RENEWED_EVERY_SECONDS: "60"
