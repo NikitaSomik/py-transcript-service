@@ -22,7 +22,7 @@ Transcript's own records are in [docs/adr](docs/adr/README.md):
 | How is the code checked? | ruff, `mypy --strict`, a test that keeps the domain free of I/O, pytest and pip-audit, run on the host through uv, the same in `make verify` and CI | [0001](docs/adr/0001-the-code-is-checked-by-ruff-mypy-and-an-architecture-test-through-uv.md) |
 | Where does the audio come from? | From meetings only: Meet hands a recording over on `POST /internal/v1/recordings` with a token both hold, once the meeting has ended; the same meeting again changes nothing | [0002](docs/adr/0002-transcript-transcribes-the-recordings-meet-hands-over.md) |
 | What is a transcript? | One per meeting; each participant's track recognized on its own, phrases named by who said them, with no way to delete one in v1: a request to delete is carried out by hand | [0003](docs/adr/0003-a-transcript-belongs-to-its-meeting.md) |
-| What recognizes speech? | faster-whisper, locally, behind `SpeechRecognizer`; without a chosen language, the likeliest of English, German and Ukrainian; a track recognized in chunks of about 10 minutes, each cut at a pause, or at the quietest point where there is none; one over 240 minutes refused before it is decoded, a file over their size before it is read; the model's size chosen by a measurement, its weights pinned to a revision, and each transcript recording what recognized it | [0004](docs/adr/0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) |
+| What recognizes speech? | faster-whisper, locally, behind `SpeechRecognizer`; without a chosen language, the likeliest of English, German and Ukrainian; a track recognized in chunks of about 10 minutes, each cut at a pause, or at the quietest point where there is none; one over 240 minutes refused before it is decoded, a file over their size before it is read; the model Whisper `large-v3-turbo`, chosen by a [measurement](measurements/README.md), its weights pinned to a revision, and each transcript recording what recognized it | [0004](docs/adr/0004-speech-is-recognized-locally-by-faster-whisper-behind-a-port.md) |
 | How does the work run? | A job in PostgreSQL, claimed by a separate worker with `FOR UPDATE SKIP LOCKED`, with a lease it renews and three tries, the next after about 30 s, then 2 min; a worker whose lease ran out writes nothing; a stopped worker gives its transcription back; an unexpected error fails the attempt, not the worker | [0005](docs/adr/0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md) |
 | Where is the audio kept? | In storage reached through the S3 API only, in a bucket without versioning; beside the monolith the platform's shared storage, alone and in the tests a RustFS of its own; `/ready` checks it with an anonymous `GET /` | [0011](docs/adr/0011-recordings-are-kept-in-s3-storage-run-by-rustfs-in-development.md) |
 | What happens to the audio? | Read through `AudioStore`, deleted once the transcription is final; a deletion that fails is done later by the worker | [0006](docs/adr/0006-audio-is-read-through-audiostore-and-deleted-once-the-job-is-final.md) |
@@ -109,7 +109,15 @@ The worker's `/metrics` counts transcriptions by final status, the time from
 the hand-over to `done`, recognition seconds per minute of audio and the transcriptions
 `queued`. The model is downloaded from Hugging Face, at the revision `WHISPER_MODEL_REVISION`
 pins, into `WHISPER_MODELS_DIR` the first time the worker starts; compose keeps it in a
-volume. Each transcript records the model, the revision and the engine that recognized it.
+volume. `large-v3-turbo` is a download of 1.6 GB and takes about 2.6 GB of memory; for a
+quick local run, start a smaller one, always with its own revision, given to compose by the shell and not
+by `.env.local`:
+
+```bash
+WHISPER_MODEL=tiny WHISPER_MODEL_REVISION=d90ca5fe260221311c53c58e660288d3deb8d356 make up
+```
+
+Each transcript records the model, the revision and the engine that recognized it.
 
 ### Reading a transcript
 
@@ -187,7 +195,7 @@ The image has one entrypoint, `transcript`, with a command:
 | Command | Does | Variables |
 |---|---|---|
 | `transcript api` | Serves the API | `LISTEN_ADDR` (`host:port`), `DATABASE_URL` (`postgresql://…`), `S3_URL` (`http://…`, no credentials), `RECORDINGS_TOKEN` (the token Meet presents, a secret), `ACCESS_TOKEN_PUBLIC_KEY` (the monolith's public key for access tokens, the key itself in PEM, not a path), `MONOLITH_URL` (where its internal endpoints answer, `http://…`, no credentials), `TRANSCRIPT_SERVICE_TOKEN` (what Transcript presents there, a secret the monolith holds under the same name), `RABBITMQ_URL` (the monolith's RabbitMQ, `amqp://…` or `amqps://…`, a secret since it holds the password), `ACCESS_SIGNALS_EXCHANGE` (the fanout exchange of the monolith's signals, `access_signals`) |
-| `transcript worker` | Runs the worker and serves its `/metrics` | `METRICS_LISTEN_ADDR` (`host:port`), `DATABASE_URL`, `S3_URL`, `S3_BUCKET` (where Meet's Egress writes the tracks), `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (the bucket's keys, the second a secret), `WHISPER_MODEL` (the model's size, such as `tiny`), `WHISPER_MODEL_REVISION` (the commit of its weights on Hugging Face, 40 hex digits), `WHISPER_MODELS_DIR` (where the model is kept), `LEASE_SECONDS` and `LEASE_RENEWED_EVERY_SECONDS` (whole seconds, the lease a day at most, the renewal less than half the lease) |
+| `transcript worker` | Runs the worker and serves its `/metrics` | `METRICS_LISTEN_ADDR` (`host:port`), `DATABASE_URL`, `S3_URL`, `S3_BUCKET` (where Meet's Egress writes the tracks), `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (the bucket's keys, the second a secret), `WHISPER_MODEL` (the model's size, such as `large-v3-turbo`), `WHISPER_MODEL_REVISION` (the commit of its weights on Hugging Face, 40 hex digits), `WHISPER_MODELS_DIR` (where the model is kept), `LEASE_SECONDS` and `LEASE_RENEWED_EVERY_SECONDS` (whole seconds, the lease a day at most, the renewal less than half the lease) |
 | `transcript migrate` | Applies the SQL files of `src/transcript/postgres/migrations/` the database lacks, in order | `DATABASE_URL` |
 
 Every variable is required; a missing or malformed one stops the process with its name.
