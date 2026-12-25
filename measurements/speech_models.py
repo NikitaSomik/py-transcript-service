@@ -110,9 +110,10 @@ def read_sentences(language: str) -> Iterator[Clip]:
     chosen: dict[str, bytes] = {}
     with tarfile.open(file(f"data/{name}/audio/test.tar.gz")) as archive:
         for member in archive:
-            audio = archive.extractfile(member) if member.isfile() else None
-            if audio is not None and Path(member.name).name in text_of:
-                chosen[Path(member.name).name] = audio.read()
+            audio = archive.extractfile(member) if Path(member.name).name in text_of else None
+            if audio is not None:
+                with audio:
+                    chosen[Path(member.name).name] = audio.read()
     for wav in shuffled(list(chosen)):
         yield Clip(decoded(chosen[wav]), text_of[wav])
 
@@ -154,8 +155,11 @@ def as_loud_as_the_others(samples: Samples) -> Samples:
 
 def prepare() -> None:
     """Writes the tracks: clips one after another, with a pause between them. A clip whose text
-    has digits is left out: how a number was read aloud cannot be told from it."""
+    has digits is left out: how a number was read aloud cannot be told from it. The results of
+    the tracks before are deleted: they would be compared with the new texts."""
     DATA.mkdir(parents=True, exist_ok=True)
+    for result in DATA.glob("*.json"):
+        result.unlink()
     sources = [(language, "read", read_sentences(language)) for language in FLEURS_NAMES]
     sources += [(language, "speeches", speeches(language)) for language in SPEECHES]
     sources.append(("en", "meetings", meetings()))
@@ -262,12 +266,9 @@ CANDIDATES: dict[str, Callable[[], Recognize]] = {
 
 def measure(candidate: str) -> None:
     """Recognizes every track with one model, in a process of its own, so that its peak
-    memory is the model's. A track already recognized is not recognized again."""
+    memory is the model's."""
     recognize = CANDIDATES[candidate]()
     for track in sorted(DATA.glob("*.ogg")):
-        result = DATA / f"{track.stem}.{candidate}.json"
-        if result.exists():
-            continue
         audio = track.read_bytes()
         began = time.perf_counter()
         heard = recognize(audio)
@@ -279,7 +280,9 @@ def measure(candidate: str) -> None:
             "seconds": took,
             "peak_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024,
         }
-        result.write_text(json.dumps(measured, ensure_ascii=False), encoding="utf-8")
+        (DATA / f"{track.stem}.{candidate}.json").write_text(
+            json.dumps(measured, ensure_ascii=False), encoding="utf-8"
+        )
         say(f"{track.stem} {candidate}: {took:.0f} s")
 
 

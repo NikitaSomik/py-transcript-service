@@ -15,6 +15,9 @@ measure measure parakeet-ultra-by-half-minute  # one model over every track
 measure report
 ```
 
+`report` shows the last result of each model: after a change of a model, its settings or the
+recognizer, measure again.
+
 ## The recordings
 
 About 8 minutes of each, their clips brought to one loudness, 0.7 seconds of silence
