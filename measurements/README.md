@@ -36,22 +36,33 @@ What the numbers do not say:
 
 ## Results, 2026-12-25
 
-On 4 CPU cores, `int8`, no language given. Word error rate in percent, over the tracks of a
+In a cloud development session, on 4 cores of an Intel Xeon at 2.30 GHz, `int8`, no language
+given. Transcript has no deploy target yet; the times and the memory are this machine's, for
+tracks of about 9 minutes. Word error rate in percent, over the tracks of a
 language; the time is seconds of recognition per minute of audio.
 
 | Model | English | German | Ukrainian | All | s/min | Peak memory |
 |---|---|---|---|---|---|---|
 | Parakeet Ultra, parts of 20 to 30 s | 8.5 | 8.3 | 8.1 | **8.3** | 2.4 | 2.1 GB |
 | Parakeet Ultra, parts of 50 to 60 s | 8.3 | 8.5 | 8.2 | **8.3** | 2.4 | 2.6 GB |
+| Whisper `large-v3-turbo` | 10.5 | 8.0 | 8.8 | 9.3 | 9.4 | 2.6 GB |
 | Parakeet Ultra, cut at each silence | 8.5 | 9.8 | 10.7 | 9.5 | 3.4 | 2.5 GB |
-| Whisper `large-v3-turbo` | 11.3 | 8.4 | 9.0 | 9.8 | 11.2 | 2.8 GB |
 | Parakeet v3, parts of 20 to 30 s | 11.5 | 8.6 | 9.1 | 10.0 | 1.3 | 2.0 GB |
 | Parakeet v3, cut at each silence | 9.4 | 10.8 | 11.5 | 10.4 | 1.9 | 2.3 GB |
 | Parakeet v3, parts of 50 to 60 s | 14.7 | 9.3 | 8.5 | 11.4 | 1.7 | 2.5 GB |
-| Whisper `small` | 12.4 | 10.9 | 17.6 | 13.5 | 11.6 | 1.7 GB |
+| Whisper `small` | 14.3 | 11.4 | 17.7 | 14.4 | 9.7 | 1.9 GB |
 
 - **Chosen: Whisper `large-v3-turbo`.** Parakeet Ultra measured better, but its conversion
   for the CPU has no known publisher; ADR 0004 says why that decided.
+- **Whisper invented words while it was given its own earlier text**, as faster-whisper does
+  by default: `large-v3-turbo` ended four of the six tracks with words nobody said, one of
+  them with the same word over ten times. Without it (`condition_on_previous_text=False`,
+  as the worker now runs and the table shows) none did, and its errors fell from 9.8% to
+  9.3%; those of `small` rose from 13.5% to 14.4%.
+- **In meetings `large-v3-turbo` leaves out more words than Parakeet Ultra**: 129 of 1543,
+  against 64 by Ultra in parts of 20 to 30 s (14.8% of the words wrong against 11.1%). With
+  its earlier text it left out 110. Most are short words of a hesitating speaker.
+- **Language.** Both Whisper models told the language of all six tracks.
 - **Parakeet v3 leaves out whole English sentences** when it hears more than one at a time;
   Ultra, trained further from it, does not.
 - **Cut at each silence, Parakeet is worse in German and Ukrainian**: a word or two by
@@ -59,6 +70,9 @@ language; the time is seconds of recognition per minute of audio.
 - **Parakeet takes no language.** Ultra wrote no Ukrainian track in Russian. Of 80
   Ukrainian clips cut to their first second it wrote 9 in Latin or Russian letters, cut to
   two seconds 2, cut to four seconds none.
-- **Silence and noise** of 30 seconds gave Ultra no text.
+- **Silence and noise** of 30 seconds gave neither Ultra nor `large-v3-turbo` any text.
 - **Loudness.** With FLEURS as published, where some clips are a hundred times quieter than
   the rest, Whisper left the quiet ones out beside the loud ones; hence the one loudness.
+
+The clips cut to seconds, silence and noise, and the longest step in ADR 0004 were checked
+once by hand with the same models, and are not commands of the script.

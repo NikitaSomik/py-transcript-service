@@ -109,8 +109,15 @@ The worker's `/metrics` counts transcriptions by final status, the time from
 the hand-over to `done`, recognition seconds per minute of audio and the transcriptions
 `queued`. The model is downloaded from Hugging Face, at the revision `WHISPER_MODEL_REVISION`
 pins, into `WHISPER_MODELS_DIR` the first time the worker starts; compose keeps it in a
-volume. `large-v3-turbo` is a download of 1.6 GB and takes 2.8 GB of memory; for a quick local
-run, set a smaller one, such as `tiny`, with its revision, before `make up`. Each transcript records the model, the revision and the engine that recognized it.
+volume. `large-v3-turbo` is a download of 1.6 GB and takes about 2.6 GB of memory; for a
+quick local run, start a smaller one, always with its own revision, given to compose by the shell and not
+by `.env.local`:
+
+```bash
+WHISPER_MODEL=tiny WHISPER_MODEL_REVISION=d90ca5fe260221311c53c58e660288d3deb8d356 make up
+```
+
+Each transcript records the model, the revision and the engine that recognized it.
 
 ### Reading a transcript
 

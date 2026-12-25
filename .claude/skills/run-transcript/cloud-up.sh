@@ -63,5 +63,7 @@ recordings_token=$(grep '^RECORDINGS_TOKEN=' .env.local)
   echo "S3_SECRET_ACCESS_KEY=transcript-secret"
 } > "$WORK/env"
 cp "$WORK/env" .env.local
+export WHISPER_MODEL=${WHISPER_MODEL:-tiny}
+export WHISPER_MODEL_REVISION=${WHISPER_MODEL_REVISION:-d90ca5fe260221311c53c58e660288d3deb8d356}
 docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait --no-build --force-recreate api worker
 docker compose up -d --wait rustfs

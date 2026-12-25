@@ -177,8 +177,14 @@ def prepare() -> None:
         say(f"{name}: {len(texts)} clips, {seconds / 60:.1f} minutes of speech")
 
 
-type Recognize = Callable[[bytes], tuple[str, str]]
-"""From a track to the language it was taken for, when the model says, and its text."""
+@dataclass(frozen=True)
+class Heard:
+    text: str
+    taken_for: Language | None
+    """None of a model that does not tell the language."""
+
+
+type Recognize = Callable[[bytes], Heard]
 
 
 def whisper(model: str, revision: str) -> Recognize:
@@ -186,11 +192,10 @@ def whisper(model: str, revision: str) -> Recognize:
         model, revision=revision, models_dir=str(DATA / "models")
     )
 
-    def recognize(audio: bytes) -> tuple[str, str]:
+    def recognize(audio: bytes) -> Heard:
         recognition = run(recognizer.recognize(audio, None))
-        language = recognition.language
         text = " ".join(phrase.text for phrase in recognition.phrases)
-        return language.value if isinstance(language, Language) else "", text
+        return Heard(text, taken_for=recognition.language)
 
     return recognize
 
@@ -199,10 +204,10 @@ def parakeet(model: Path, *, part: ChunkLength) -> Recognize:
     """The model hears a track part by part, each cut at a pause by Transcript's own code."""
     asr = onnx_asr.load_model("nemo-conformer-tdt", model, quantization="int8")
 
-    def recognize(audio: bytes) -> tuple[str, str]:
+    def recognize(audio: bytes) -> Heard:
         parts = chunks_of(audio, length=part, stopping=threading.Event())
         texts = [asr.recognize(heard.samples, sample_rate=SAMPLE_RATE) for heard in parts]
-        return "", " ".join(texts)
+        return Heard(" ".join(texts), taken_for=None)
 
     return recognize
 
@@ -212,22 +217,22 @@ def parakeet_by_silence(model: Path) -> Recognize:
     asr = onnx_asr.load_model("nemo-conformer-tdt", model, quantization="int8")
     by_silence = asr.with_vad(onnx_asr.load_vad("silero"))
 
-    def recognize(audio: bytes) -> tuple[str, str]:
+    def recognize(audio: bytes) -> Heard:
         parts = chunks_of(audio, length=A_MINUTE, stopping=threading.Event())
         whole = np.concatenate([part.samples for part in parts])
         texts = [part.text for part in by_silence.recognize(whole, sample_rate=SAMPLE_RATE)]
-        return "", " ".join(texts)
+        return Heard(" ".join(texts), taken_for=None)
 
     return recognize
 
 
-def parakeet_v3() -> Path:
+def downloaded_parakeet_v3() -> Path:
     repository, revision = PARAKEET_V3
     files = ["config.json", "vocab.txt", "nemo128.onnx", "*.int8.onnx"]
     return Path(snapshot_download(repository, revision=revision, allow_patterns=files))
 
 
-def parakeet_ultra() -> Path:
+def downloaded_parakeet_ultra() -> Path:
     """Its files side by side, as onnx-asr looks for them."""
     repository, revision = PARAKEET_ULTRA
     files = ["config.json", "vocab.txt", "nemo128.onnx", "int8/*.onnx"]
@@ -244,12 +249,14 @@ def parakeet_ultra() -> Path:
 CANDIDATES: dict[str, Callable[[], Recognize]] = {
     "whisper-small": lambda: whisper(*WHISPER["whisper-small"]),
     "whisper-large-v3-turbo": lambda: whisper(*WHISPER["whisper-large-v3-turbo"]),
-    "parakeet-v3-by-silence": lambda: parakeet_by_silence(parakeet_v3()),
-    "parakeet-v3-by-half-minute": lambda: parakeet(parakeet_v3(), part=HALF_A_MINUTE),
-    "parakeet-v3-by-minute": lambda: parakeet(parakeet_v3(), part=A_MINUTE),
-    "parakeet-ultra-by-silence": lambda: parakeet_by_silence(parakeet_ultra()),
-    "parakeet-ultra-by-half-minute": lambda: parakeet(parakeet_ultra(), part=HALF_A_MINUTE),
-    "parakeet-ultra-by-minute": lambda: parakeet(parakeet_ultra(), part=A_MINUTE),
+    "parakeet-v3-by-silence": lambda: parakeet_by_silence(downloaded_parakeet_v3()),
+    "parakeet-v3-by-half-minute": lambda: parakeet(downloaded_parakeet_v3(), part=HALF_A_MINUTE),
+    "parakeet-v3-by-minute": lambda: parakeet(downloaded_parakeet_v3(), part=A_MINUTE),
+    "parakeet-ultra-by-silence": lambda: parakeet_by_silence(downloaded_parakeet_ultra()),
+    "parakeet-ultra-by-half-minute": lambda: parakeet(
+        downloaded_parakeet_ultra(), part=HALF_A_MINUTE
+    ),
+    "parakeet-ultra-by-minute": lambda: parakeet(downloaded_parakeet_ultra(), part=A_MINUTE),
 }
 
 
@@ -263,11 +270,11 @@ def measure(candidate: str) -> None:
             continue
         audio = track.read_bytes()
         began = time.perf_counter()
-        language, text = recognize(audio)
+        heard = recognize(audio)
         took = time.perf_counter() - began
         measured = {
-            "language": language,
-            "text": text,
+            "language": None if heard.taken_for is None else heard.taken_for.value,
+            "text": heard.text,
             "minutes": decoded(audio).size / SAMPLE_RATE / 60,
             "seconds": took,
             "peak_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024,

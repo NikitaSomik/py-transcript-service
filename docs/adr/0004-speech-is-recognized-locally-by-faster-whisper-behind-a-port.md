@@ -22,11 +22,18 @@ know the three languages too.
   it.
 - **The model is Whisper `large-v3-turbo`, chosen by a measurement**: 49 minutes of open
   recordings in the three languages, compared on the errors a reader would notice, on speed
-  and on memory ([measurements](../../measurements/README.md), 2026-12-25). It gets 9.8% of
-  the words wrong, 9.0% in Ukrainian, and takes about 11 minutes for an hour of speech on 4
-  CPU cores and 2.8 GB of memory; `small` gets 17.6% wrong in Ukrainian and is no faster.
-  The model comes from a publisher known for speech recognition: OpenAI's weights, in the
-  conversion faster-whisper itself names. It is configuration, and `compose.yaml` holds it.
+  and on memory ([measurements](../../measurements/README.md), 2026-12-25). It gets 9.3% of
+  the words wrong, 8.8% in Ukrainian, and takes about 10 minutes for an hour of audio and
+  2.6 GB of memory on the 4 CPU cores of a cloud session, as there is no deploy
+  target yet; `small` gets 17.7% wrong in Ukrainian and is no faster.
+  The model comes from a publisher known for speech recognition: OpenAI's weights,
+  converted by Mobius Labs (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, today in
+  Dropbox's account on Hugging Face), the repository that faster-whisper itself downloads
+  under this name. It is configuration, and
+  `compose.yaml` holds it.
+- **The model does not get its own earlier text** (`condition_on_previous_text=False`). With
+  it, faster-whisper's default, the model ended four of the six measured tracks with words
+  nobody said, which a transcript would credit to a participant; without it, none.
 - **The model's weights are pinned to a revision** of their repository on Hugging Face, a
   commit hash in the configuration beside the size: a size alone names whatever weights
   the repository holds when the worker starts.
@@ -66,11 +73,11 @@ know the three languages too.
 - **A hosted speech API (OpenAI, Deepgram, AssemblyAI).** No model to run and good
   accuracy, but every minute is paid, and every recording leaves our servers for a third
   party.
-- **NVIDIA's Parakeet v3.** Eight times faster than `large-v3-turbo` and about as accurate,
+- **NVIDIA's Parakeet v3.** Seven times faster than `large-v3-turbo` and about as accurate,
   but it left whole English sentences out, takes no language, and runs without PyTorch only
   from a conversion made by one developer.
 - **Parakeet Ultra**, Parakeet v3 trained further by Moondream. The best of the measurement:
-  8.3% of the words wrong, almost five times faster than `large-v3-turbo`. But its conversion
+  8.3% of the words wrong, almost four times faster than `large-v3-turbo`. But its conversion
   for the CPU is one enthusiast's, and it takes no language: of 80 Ukrainian clips of one
   second, it wrote 9 in Latin or Russian letters.
 - **openai-whisper or whisper.cpp.** faster-whisper's own README reports it several times
@@ -86,6 +93,7 @@ know the three languages too.
 
 - The worker needs memory for the model and minutes of CPU per recording; one worker runs
   one transcription at a time ([0005](0005-a-transcription-is-a-job-claimed-from-postgresql-by-a-worker.md)).
+- In the English meetings the model left out 8% of the words, twice as many as Parakeet Ultra.
 - The model does not see the text of the previous chunk, so a sentence cut in speech without
   a silence may lose or change a word at the cut.
 - Another model or a hosted API is a second adapter of the same port.

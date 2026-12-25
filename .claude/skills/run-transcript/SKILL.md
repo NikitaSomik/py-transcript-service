@@ -62,7 +62,8 @@ Then it hands over a recording of a new meeting with the API's `RECORDINGS_TOKEN
 a wrong token is refused with `401`, reads the transcript as the member, and checks that
 the stranger gets `404`. The recording has no tracks, only a lost participant, so its
 transcript is `failed` at once, with no recognition. The worker still loads the Whisper
-model when it starts, and downloads it from Hugging Face into its volume the first time.
+model when it starts, and downloads it from Hugging Face into its volume the first time;
+in a cloud session it is `tiny`, since nothing is recognized.
 Each step prints its status; the script exits `1` at the first unexpected one, with the
 body.
 

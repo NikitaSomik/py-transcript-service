@@ -123,7 +123,10 @@ class WhisperSpeechRecognizer:
         self, chunk: Chunk, language: Language, stopping: threading.Event
     ) -> Iterator[RecognizedPhrase]:
         segments, _ = self._whisper.transcribe(
-            chunk.samples, language=language.value, vad_filter=True
+            chunk.samples,
+            language=language.value,
+            vad_filter=True,
+            condition_on_previous_text=False,
         )
         for segment in segments:
             if stopping.is_set():
