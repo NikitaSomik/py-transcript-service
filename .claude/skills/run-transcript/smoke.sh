@@ -27,7 +27,7 @@ id_of_body() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["
 # The monolith lets an address register ten users an hour, so each run logs in the same two
 # users and registers them only when they do not exist yet.
 for who in member stranger; do
-  credentials="{\"email\":\"smoke-$who@example.com\",\"password\":\"correct-horse-battery-staple\"}"
+  credentials="{\"name\":\"Smoke $who\",\"email\":\"smoke-$who@example.com\",\"password\":\"correct-horse-battery-staple\"}"
   status=$(curl -s -o /dev/null -w '%{http_code}' -c "$WORK/$who" -H 'Content-Type: application/json' -d "$credentials" "$MONOLITH/api/v1/auth/login")
   if [ "$status" != 204 ]; then
     expect 201 "register $who in the monolith" -d "$credentials" "$MONOLITH/api/v1/auth/register"
