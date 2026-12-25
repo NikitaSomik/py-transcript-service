@@ -1,8 +1,8 @@
 # 0004. Speech is recognized locally by faster-whisper, behind the `SpeechRecognizer` port
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #PR
+- Date: 2026-12-25
+- Implemented in: #7, #38 (chunks), #39 (the model)
 
 ## Context
 
