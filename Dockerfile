@@ -19,7 +19,8 @@ RUN useradd --system --uid 10001 --no-create-home transcript \
     && chown transcript /models
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    HF_HOME=/models/.huggingface
 USER transcript
 EXPOSE 8080 9100
 ENTRYPOINT ["transcript"]
