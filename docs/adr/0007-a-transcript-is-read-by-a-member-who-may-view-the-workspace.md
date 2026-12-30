@@ -37,6 +37,10 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
   permission.
 - **The status is read when the page loads.** Transcript pushes nothing and the page does
   not poll: no server-sent events, no websocket, no notification in v1.
+  *Superseded on 2026-12-30, in #42, as to the page: the web client asks again while the
+  transcript is awaited, every 10 seconds at first and once a minute at most, for an hour
+  ([its ADR 0021](https://github.com/NikitaSomik/ts-workspace-web/blob/main/docs/adr/0021-a-transcript-stands-on-its-meetings-page-and-shows-by-itself.md)).
+  Transcript still pushes nothing.*
 
 ## Alternatives considered
 
@@ -70,5 +74,8 @@ is ready minutes after its meeting has ended, and its reader is on the meeting's
   has not expired, and meeting ids are UUIDs. Closing it would take a monolith endpoint
   that checks a token without a workspace, and a second call on every miss.*
 - A reader who stays on the page sees `processing` until they reload it.
+  *Superseded on 2026-12-30, in #42: they see the transcript up to a minute after it is `done`.
+  Each page that waits asks up to about 80 times in an hour, answered from the kept access for
+  most of them.*
 - Revisit the push when readers say they miss that a transcript is ready, or when a second
   service consumes Transcript's facts.
