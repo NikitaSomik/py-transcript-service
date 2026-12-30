@@ -5,17 +5,17 @@ description = "Transcript: the speech-to-text service of the team workspace plat
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "aio-pika==10.2.7",
+    "aio-pika==10.2.8",
     "av==19.1.0",
-    "boto3==1.45.5",
+    "boto3==1.45.8",
     "cryptography==51.0.1",
-    "fastapi==0.168.3",
+    "fastapi==0.168.5",
     "faster-whisper==1.2.1",
     "httpx==0.29.0",
     "numpy==2.5.5",
     "prometheus-client==0.27.0",
     "psycopg-pool==3.3.4",
-    "psycopg[binary]==3.3.10",
+    "psycopg[binary]==3.3.11",
     "pyjwt[crypto]==2.15.1",
     "uvicorn==0.58.0",
 ]
